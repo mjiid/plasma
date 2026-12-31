@@ -110,7 +110,6 @@ extension PopupController {
         preview.textColor = .labelColor
         preview.textContainerInset = NSSize(width: 18, height: 6)
         preview.autoresizingMask = .width
-        preview.delegate = self
         preview.linkTextAttributes = [.foregroundColor: Style.violet, .cursor: NSCursor.pointingHand]
         previewScroll.documentView = preview
         meta.frame = NSRect(x: px + 18, y: Self.foot + 10, width: pw - 36, height: 16)
@@ -208,7 +207,7 @@ final class SourceBar: NSView {
         time.stringValue = when.isEmpty ? "" : "·  " + when
         time.frame = NSRect(x: name.frame.maxX + 6, y: 14, width: bounds.width - name.frame.maxX - 90, height: 16)
         let f = row.flags
-        setKind(f.contains(.secret) ? "HIDDEN" : f.contains(.image) ? "IMAGE" : f.contains(.files) ? "FILES"
+        setKind(f.contains(.image) ? "IMAGE" : f.contains(.files) ? "FILES"
             : f.contains(.color) ? "COLOR" : f.contains(.link) ? "LINK" : f.contains(.email) ? "EMAIL" : f.contains(.code) ? "CODE" : "TEXT")
     }
 

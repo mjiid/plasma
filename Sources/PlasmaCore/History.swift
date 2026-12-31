@@ -74,12 +74,6 @@ public struct History: Sendable {
         clips.filter { !$0.pinned && $0.at > 0 && $0.at < before }.map(\.id)
     }
 
-    /// Unpinned text clips copied before `before` that are passwords or keys.
-    public func staleSecrets(before: UInt64) -> [UInt64] {
-        zip(clips, meta).filter { c, m in !c.pinned && c.kind == .text && c.at > 0 && c.at < before && m.flags.contains(.secret) }
-            .map { $0.0.id }
-    }
-
     // MARK: changing
 
     /// Adds a copy at the top. A copy of text already there moves it to the top (keeping its pin)

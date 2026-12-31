@@ -11,9 +11,9 @@ enum TransformMenu {
         @objc func pick(_ item: NSMenuItem) { onPick(picks[item.tag]) }
     }
 
-    /// The menu for `row`, or nil when nothing fits it (images, files, passwords, or nothing would change).
+    /// The menu for `row`, or nil when nothing fits it (images, files, or nothing would change).
     static func menu(for row: Row, onPick: @escaping (Transform) -> Void) -> NSMenu? {
-        guard row.clip.kind == .text, !row.flags.contains(.secret) else { return nil }
+        guard row.clip.kind == .text else { return nil }
         let offered = Transform.offered(for: Presentation.preview(row.clip), isLink: row.flags.contains(.link))
         guard !offered.isEmpty else { return nil }
         let target = Target(offered.map(\.0), onPick)

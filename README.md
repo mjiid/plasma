@@ -40,8 +40,8 @@ Plasma keeps text (up to 1 MB per clip, with its formatting), images (up to 50 M
 ## Privacy
 
 - History and images are encrypted on disk (AES-256), with a key file only your account can read.
-- Passwords and API keys are saved hidden. By default they're removed once pasted, or after 10 minutes, and cleared from the clipboard. Settings can keep them or never save them.
 - Copies that password managers mark as private are never saved, and neither are copies from apps you ignore (Keychain Access and Passwords by default).
+- Anything else is saved as you copied it, passwords included: delete a clip with ⌘⌫.
 - Settings can delete clips older than a day, a week, a month, 3 months or a year. Pinned clips are always kept.
 
 ## Build

@@ -31,8 +31,6 @@ final class SettingsWindow: NSObject {
     private var recording = false
     /// A line under the shortcut: why the last one didn't take, or why login failed.
     private var shortcutNote = ""
-    /// The secrets menu's order.
-    private let secretModes: [SecretsMode] = [.hideThenClear, .hide, .dontSave]
 
     init(delegate: SettingsDelegate) {
         self.delegate = delegate
@@ -100,16 +98,8 @@ final class SettingsWindow: NSObject {
     }
 
     private func privacyRows() -> [NSView] {
-        let secrets = Self.menu(secretModes.map(\.title), selected: secretModes.firstIndex(of: Preferences.secretsMode) ?? 0,
-                                self, #selector(secretsChanged(_:)))
-        let secretsNote = switch Preferences.secretsMode {
-        case .hideThenClear: "Hidden, then cleared after use or 10 minutes."
-        case .hide: "Hidden until you click Show."
-        case .dontSave: "Never saved."
-        }
         var rows: [NSView] = [
-            SettingRow(title: "Passwords and keys", detail: secretsNote, controls: [secrets]),
-            SettingRow(title: "Ignored apps", detail: "Copies made in these apps are never saved.",
+            SettingRow(title: "Ignored apps", detail: "Copies made in these apps, and copies password managers mark as private, are never saved.",
                 controls: [Self.textButton("Add App…", Style.violet, self, #selector(addApp))]),
         ]
         for (i, path) in Preferences.ignoredApps.enumerated() {
@@ -304,11 +294,6 @@ final class SettingsWindow: NSObject {
     }
 
     @objc private func openAccessibility() { Paster.askForAccess(granted: { [weak self] in self?.refresh() }) }
-
-    @objc private func secretsChanged(_ sender: NSPopUpButton) {
-        Preferences.secretsMode = secretModes[max(0, sender.indexOfSelectedItem)]
-        refreshSoon()
-    }
 
     @objc private func keepChanged(_ sender: NSPopUpButton) {
         Preferences.keepDays = Preferences.keepDaysChoices[max(0, sender.indexOfSelectedItem)].days

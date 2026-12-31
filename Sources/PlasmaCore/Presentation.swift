@@ -27,7 +27,7 @@ public enum Presentation {
     /// What a row says: the text, `Image W × H`, or the copied files' names.
     public static func title(_ c: Clip, _ flags: ClipFlags) -> String {
         switch c.kind {
-        case .text: return flags.contains(.secret) ? "Hidden password or key" : c.text
+        case .text: return c.text
         case .image: return firstLine(c.text)
         case .files: return c.text.split(separator: "\n").map { $0.split(separator: "/").last.map(String.init) ?? String($0) }
             .joined(separator: ", ")

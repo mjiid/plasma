@@ -9,25 +9,6 @@ import Testing
         #expect(Kinds.isCode("fn main() {\n}") && Kinds.isCode("git status") && !Kinds.isCode("hello\nworld") && !Kinds.isCode("gitlab rocks"))
         #expect(Kinds.isCode("{\"a\":1}") && Kinds.isCode("[{\"b\":\"c\"}]") && !Kinds.isCode("{just braces}") && !Kinds.isCode("[draft]"))
     }
-
-    // Key-shaped examples are put together at run time, so GitHub's secret scanning doesn't stop a push.
-    @Test(arguments: ["Tr0ub4dor&3x", "sk-proj-abc123DEF456ghi789", "ghp" + "_16C7e42F292c6912E7710c838347Ae178B4a", "AKIA" + "IOSFODNN7EXAMPLE",
-                      "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U", "aB3dE6gH9jK2mN5pQ8sT1vW4",
-                      "Wi-Fi password: Sunrise-Garden-2026", "PIN = 4821", "Mot de passe : soleil2026", "pwd:hunter22"])
-    func secretsRecognised(_ t: String) { #expect(Kinds.isSecret(t)) }
-
-    @Test(arguments: ["hello world", "https://github.com/x?token=1", "ada@example.com", "#8B5CF6", "brew install --cask plasma",
-                      "Sunrise", "/Users/me/file.txt", "plasma-clipboard", "Forgot your password? Reset it at https://x.com/reset",
-                      "spinner: 3", "password: ok", "Change the password policy", "{\"name\":\"Plasma\",\"version\":\"0.15\"}",
-                      "[1,2,{\"Ab\":3}]", "<b>Bold9!</b>", "getUser(Id42,true)", "/usr/local/Bin2!/x"])
-    func ordinaryTextIsNotSecret(_ t: String) { #expect(!Kinds.isSecret(t)) }
-
-    @Test func secretRowsAreHidden() {
-        var h = History()
-        h.add("Tr0ub4dor&3x")
-        #expect(Presentation.title(h.clips[0], h.meta[0].flags) == "Hidden password or key")
-        #expect(h.meta[0].flags.contains(.secret))
-    }
 }
 
 @Suite struct PresentationTests {

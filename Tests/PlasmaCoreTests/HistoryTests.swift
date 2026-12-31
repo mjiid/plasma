@@ -78,17 +78,6 @@ import Testing
         #expect(gone.count == 1 && h.find(gone[0])?.text == "old")
     }
 
-    @Test func onlyOldUnpinnedSecretsAreStale() {
-        var h = History()
-        h.add("sk-proj-abc123DEF456ghi789", at: 100)
-        h.add("Tr0ub4dor&3x", at: 100)
-        h.setPinned(h.clips[0].id, true)
-        h.add("PIN = 4821", at: 900)
-        h.add("an ordinary old note", at: 100)
-        let old = h.staleSecrets(before: 500)
-        #expect(old.count == 1 && h.find(old[0])?.text == "sk-proj-abc123DEF456ghi789")
-    }
-
     @Test func textReadFromImageReplacesItsText() {
         var h = History()
         h.add("Image 900 × 500\ninv1.png", at: 7, kind: .image)

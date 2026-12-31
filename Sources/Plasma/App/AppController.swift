@@ -24,9 +24,6 @@ final class AppController {
     private let tidy: Bool
     let encryptionNote: String
     private var deleted: [(clip: Clip, pos: Int)] = []
-    /// The last password or key put on the clipboard, cleared from it when it goes stale.
-    private var wipe: (text: String, at: UInt64)?
-    private var prunedAt: UInt64 = 0
 
     private let recognizer = TextRecognizer()
     private lazy var popup = PopupController(attachments: attachments)
@@ -59,14 +56,14 @@ final class AppController {
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.appSwitched() } }
-        let interval = TimeInterval(max(1, min(10, Preferences.secretTTL)))  // a secret clears at most ~10 s late
-        sweeper = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.maintain() }
+        // "Keep history": clips past the chosen age go about once an hour.
+        sweeper = Timer.scheduledTimer(withTimeInterval: 3_600, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.prune() }
         }
-        sweeper?.tolerance = interval / 10
+        sweeper?.tolerance = 360
         if tidy { cleanUpFiles() }
         for c in history.clips.lazy.filter({ $0.kind == .image && !$0.imageRead }).prefix(Self.backfillOCR) { readText(in: c) }
-        maintain()
+        prune()
         Style.prewarm(apps: history.apps)
         // First run: open once so people see what they just installed.
         if history.nextId == 1 { popup.show() } else {
@@ -99,13 +96,6 @@ final class AppController {
         popup.update(rows: Array(rows), total: results.count, keep: keep, hasAny: !history.clips.isEmpty)
     }
 
-    private func isSecret(_ text: String) -> Bool { ClipFlags(Clip(id: 0, text: text)).contains(.secret) }
-
-    /// A password or key that goes from the history once it's pasted.
-    private func clearsAfterUse(_ c: Clip) -> Bool {
-        Preferences.secretsMode == .hideThenClear && !c.pinned && c.kind == .text && isSecret(c.text)
-    }
-
     // MARK: copies
 
     private func appSwitched() {
@@ -131,18 +121,13 @@ final class AppController {
         if text == nil { kind = .text; text = Pasteboard.readText() }
         if text == nil { kind = .image; text = Pasteboard.readImage().flatMap { attachments?.saveImage($0) } }
         guard var t = text else { return }
-        let secret = kind == .text && isSecret(t)
-        if secret {
-            if Preferences.secretsMode == .dontSave { return }
-            wipe = (t, now)
-        }
         // The same image again: keep the text already read from it.
         if kind == .image, let old = history.image(named: Clip.pngName(t)) { t = old.text }
         let version = history.version
         perform(.add(id: history.nextId, text: t, app: app, at: now, kind: kind))
         guard history.version != version, let added = history.clips.first else { return }
         if kind == .image { readText(in: added) }
-        if kind == .text && !secret { attachments?.keepRich(Pasteboard.readRich(), for: t) }
+        if kind == .text { attachments?.keepRich(Pasteboard.readRich(), for: t) }
         refresh(keep: popup.selectedId)
     }
 
@@ -174,12 +159,8 @@ final class AppController {
             guard let c = history.find(ids[0]) else { return }
             guard write(c, plain: mode == .plain) else { return say("Couldn't copy that clip") }
             Paster.returnToPrevious(paste: mode != .copyOnly)
-            // A password or key goes from the history once it's pasted, and from the clipboard later.
             monitor?.ignoreCurrent()
-            if clearsAfterUse(c) {
-                delete([c.id])
-                wipe = (c.text, Self.now)
-            } else if history.clips.first?.id != c.id {
+            if history.clips.first?.id != c.id {
                 // A clip used again moves to the top, still from the app it was copied in (the
                 // monitor would credit whatever app is in front).
                 perform(.add(id: history.nextId, text: c.text, app: c.app, at: Self.now, kind: c.kind))
@@ -191,39 +172,14 @@ final class AppController {
         // Not saved as a clip of its own: the clips it came from are already there.
         monitor?.ignoreCurrent()
         Paster.returnToPrevious(paste: mode != .copyOnly)
-        let secrets = ids.compactMap(history.find).filter(clearsAfterUse)
-        delete(secrets.map(\.id))
-        // The joined text holds a password or key: clear it from the clipboard later, as for one.
-        if !secrets.isEmpty { wipe = (text, Self.now) }
     }
 
     // MARK: upkeep
 
-    /// "Keep history" about once an hour, and passwords and keys that clear themselves.
-    private func maintain() {
-        let now = Self.now
-        if now >= prunedAt + 3_600 { prune() }
-        guard Preferences.secretsMode == .hideThenClear else { return }
-        let ttl = Preferences.secretTTL
-        let stale = history.staleSecrets(before: now - ttl)
-        if !stale.isEmpty {
-            delete(stale)
-            refresh()
-        }
-        if let w = wipe, now >= w.at + ttl {
-            if Pasteboard.readText() == w.text {
-                Pasteboard.clear()
-                monitor?.ignoreCurrent()
-            }
-            wipe = nil
-        }
-    }
-
     private func prune() {
-        prunedAt = Self.now
         let days = UInt64(Preferences.keepDays)
         guard days > 0 else { return }
-        let gone = history.expired(before: prunedAt - days * 86_400)
+        let gone = history.expired(before: Self.now - days * 86_400)
         guard !gone.isEmpty else { return }
         delete(gone)
         cleanUpFiles()

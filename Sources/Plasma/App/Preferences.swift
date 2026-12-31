@@ -1,23 +1,6 @@
 import Carbon.HIToolbox
 import Foundation
 
-/// What happens to copied passwords and keys. The raw values are what older versions saved.
-enum SecretsMode: Int, CaseIterable {
-    case hide = 0
-    case dontSave = 1
-    /// The default: hidden, deleted once pasted or after `Preferences.secretTTL`, and cleared
-    /// from the clipboard too.
-    case hideThenClear = 2
-
-    var title: String {
-        switch self {
-        case .hideThenClear: "Hide, then clear"
-        case .hide: "Hide, keep them"
-        case .dontSave: "Don't save them"
-        }
-    }
-}
-
 struct Shortcut: Equatable {
     var keyCode: UInt32
     var modifiers: UInt32
@@ -34,10 +17,6 @@ enum Preferences {
         (0, "Forever"), (365, "1 year"), (90, "3 months"), (30, "1 month"), (7, "1 week"), (1, "1 day"),
     ]
 
-    static var secretsMode: SecretsMode {
-        get { defaults.object(forKey: "secretsMode").flatMap { SecretsMode(rawValue: $0 as? Int ?? -1) } ?? .hideThenClear }
-        set { defaults.set(newValue.rawValue, forKey: "secretsMode") }
-    }
 
     /// 0 keeps clips forever.
     static var keepDays: Int {
@@ -77,9 +56,6 @@ enum Preferences {
             defaults.set(s.label, forKey: "hotkeyLabel")
         }
     }
-
-    /// How long passwords and keys stay: 10 minutes.
-    static var secretTTL: UInt64 { TestEnvironment.value("PLASMA_SECRET_TTL").flatMap(UInt64.init).flatMap { $0 > 0 ? $0 : nil } ?? 600 }
 }
 
 /// Settings for tests and scratch builds. Only a build run outside an app bundle reads them: a stray

@@ -103,21 +103,6 @@ enum PreviewRenderer {
         return a
     }
 
-    /// A password or key: nothing of it is drawn until asked.
-    static func hidden(clearsAfterUse: Bool) -> NSMutableAttributedString {
-        let a = NSMutableAttributedString()
-        a.append(Style.symbol("key.fill", 18))
-        a.append("  Hidden\n", Style.attrs(.systemFont(ofSize: 20, weight: .semibold), .labelColor, spacing: 4))
-        a.append(clearsAfterUse
-            ? "This looks like a password or key, so Plasma hides it. ↵ pastes it, then it's cleared from your history.\n\n"
-            : "This looks like a password or key, so Plasma hides it. ↵ still pastes it.\n\n",
-            Style.attrs(.systemFont(ofSize: 13), .secondaryLabelColor, spacing: 4))
-        var show = Style.attrs(.systemFont(ofSize: 13, weight: .medium), Style.violet, spacing: 4)
-        show[.link] = NSAttributedString.Key.plasmaReveal
-        a.append("Show", show)
-        return a
-    }
-
     /// The bold, italics and underlines `rtf` has, laid over `a` when it's the same text.
     static func applyFormatting(of rtf: Data, to a: NSMutableAttributedString) {
         guard let r = NSAttributedString(rtf: rtf, documentAttributes: nil), r.string == a.string else { return }

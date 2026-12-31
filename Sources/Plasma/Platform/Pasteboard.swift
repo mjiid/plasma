@@ -89,7 +89,6 @@ enum Pasteboard {
         return board.setData(png, forType: .png) && board.setData(tiff, forType: .tiff)
     }
 
-    static func clear() { board.clearContents() }
 }
 
 struct RichText {

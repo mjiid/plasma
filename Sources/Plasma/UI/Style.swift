@@ -166,10 +166,6 @@ enum Style {
     }
 }
 
-extension NSAttributedString.Key {
-    static let plasmaReveal = URL(string: "plasma:reveal")!
-}
-
 extension NSMutableAttributedString {
     func append(_ s: String, _ attrs: [NSAttributedString.Key: Any]) { append(NSAttributedString(string: s, attributes: attrs)) }
 }

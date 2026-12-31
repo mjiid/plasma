@@ -69,7 +69,6 @@ final class PopupController: NSObject {
     var spareCells: [ClipCell] = []
     var selectionAnchor = -1, selectionLead = -1, extendingSelection = false
     /// The hidden clip shown for now, until the selection moves.
-    var revealed: UInt64 = 0
     var quickLookItems: [URL] = []
 
     private(set) var isOpen = false
@@ -127,7 +126,6 @@ final class PopupController: NSObject {
     func hide() {
         guard isOpen else { return }
         isOpen = false
-        revealed = 0  // a shown password is hidden again next time
         hiddenAt = CFAbsoluteTimeGetCurrent()
         panel.orderOut(nil)
         if QLPreviewPanel.sharedPreviewPanelExists(), QLPreviewPanel.shared().isVisible { QLPreviewPanel.shared().orderOut(nil) }

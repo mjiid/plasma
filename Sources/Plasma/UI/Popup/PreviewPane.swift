@@ -24,8 +24,6 @@ extension PopupController {
         }
         if clip.kind == .image {
             a = imagePreview(clip, width: width, info: &info)
-        } else if row.flags.contains(.secret) && clip.id != revealed {
-            a = PreviewRenderer.hidden(clearsAfterUse: Preferences.secretsMode == .hideThenClear)
         } else {
             a = PreviewRenderer.render(text, row.flags, width: width)
             // Formatted text: the bold, italics and underlines it was copied with.
@@ -84,15 +82,5 @@ extension PopupController {
         }
         preview.textStorage?.setAttributedString(a)
         meta.stringValue = "⌘-click to add or remove a clip"
-    }
-}
-
-extension PopupController: NSTextViewDelegate {
-    /// "Show" on a hidden password or key.
-    func textView(_ v: NSTextView, clickedOnLink link: Any, at i: Int) -> Bool {
-        guard (link as? URL) == NSAttributedString.Key.plasmaReveal, let id = selectedId else { return false }
-        revealed = id
-        showPreview()
-        return true
     }
 }

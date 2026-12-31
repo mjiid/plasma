@@ -195,7 +195,6 @@ extension PopupController: NSTableViewDataSource, NSTableViewDelegate {
         // Any other change (a click, ↑↓, a search) starts the next ⇧↑/⇧↓ from the selected row.
         if !extendingSelection { selectionAnchor = -1; selectionLead = -1 }
         if table.numberOfSelectedRows > 1 { return showMany() }
-        if selectedId != revealed { revealed = 0 }
         showPreview()
     }
 }
@@ -263,9 +262,7 @@ final class ClipCell: NSTableCellView {
         let f = row.flags, clip = row.clip
         let label = Presentation.label(Presentation.title(clip, f))
         var image: NSImage?
-        if f.contains(.secret) {
-            image = nil
-        } else if f.contains(.color), let c = Style.color(from: label) {
+        if f.contains(.color), let c = Style.color(from: label) {
             image = Style.swatch(c, NSSize(width: 22, height: 22), radius: 6)
         } else if f.contains(.image) {
             image = attachments?.thumbnail(named: clip.imageName)
@@ -276,7 +273,7 @@ final class ClipCell: NSTableCellView {
         }
         var tint: NSColor?
         if image == nil {
-            let name = f.contains(.secret) ? "key.fill" : f.contains(.image) ? "photo" : f.contains(.link) ? "link" : f.contains(.email) ? "envelope"
+            let name = f.contains(.image) ? "photo" : f.contains(.link) ? "link" : f.contains(.email) ? "envelope"
                 : f.contains(.code) ? "chevron.left.forwardslash.chevron.right" : f.contains(.lines) ? "text.alignleft" : "text.quote"
             image = Style.symbolImage(name)
             tint = .secondaryLabelColor
