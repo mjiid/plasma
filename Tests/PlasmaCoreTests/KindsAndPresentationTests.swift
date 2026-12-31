@@ -5,7 +5,6 @@ import Testing
     @Test func kindsDetected() {
         #expect(Kinds.isColor("#8B5CF6") && Kinds.isColor("#fff") && Kinds.isColor("rgb(1, 2, 3)"))
         #expect(!Kinds.isColor("#hashtag here") && !Kinds.isColor("#1234"))
-        #expect(Kinds.isEmail("ada@example.com") && !Kinds.isEmail("see a@b.c now") && !Kinds.isEmail("https://x.com/@ada"))
     }
 }
 

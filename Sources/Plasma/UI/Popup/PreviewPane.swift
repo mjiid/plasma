@@ -28,7 +28,7 @@ extension PopupController {
             a = PreviewRenderer.render(text, row.flags, width: width)
             // Formatted text: the bold, italics and underlines it was copied with.
             if clip.kind == .text, let attachments, attachments.hasRich(for: clip.text) {
-                let plainKinds: ClipFlags = [.link, .color, .email]
+                let plainKinds: ClipFlags = [.link, .color]
                 if row.flags.isDisjoint(with: plainKinds), let rich = attachments.rich(for: clip.text), rich.format == .rtf {
                     PreviewRenderer.applyFormatting(of: rich.data, to: a)
                 }

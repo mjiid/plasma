@@ -15,7 +15,6 @@ enum PreviewRenderer {
         if flags.contains(.files) { return files(t) }
         if flags.contains(.color), let color = Style.color(from: t) { return swatch(color, width: width) }
         if flags.contains(.link), let url = URL(string: t), let host = url.host, !host.isEmpty { return link(t, url: url, host: host) }
-        if flags.contains(.email) { return email(t) }
         let a = NSMutableAttributedString()
         // Short clips are set large, so a one-liner doesn't sit tiny in an empty pane.
         let size: CGFloat = t.count <= 40 ? 24 : t.count <= 140 ? 18 : 14
@@ -71,15 +70,6 @@ enum PreviewRenderer {
         var linkAttrs = Style.attrs(mono, Style.violet, spacing: 3)
         linkAttrs[.link] = url
         a.append(t, linkAttrs)
-        return a
-    }
-
-    private static func email(_ t: String) -> NSMutableAttributedString {
-        let a = NSMutableAttributedString()
-        a.append(Style.symbol("envelope.fill", 18))
-        a.append("  \(t)\n", Style.attrs(.systemFont(ofSize: 20, weight: .semibold), .labelColor, spacing: 4))
-        a.append("Email address at " + (t.split(separator: "@").last.map(String.init) ?? ""),
-                 Style.attrs(.systemFont(ofSize: 13), .secondaryLabelColor, spacing: 4))
         return a
     }
 

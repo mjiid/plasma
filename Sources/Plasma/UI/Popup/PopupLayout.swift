@@ -208,7 +208,7 @@ final class SourceBar: NSView {
         time.frame = NSRect(x: name.frame.maxX + 6, y: 14, width: bounds.width - name.frame.maxX - 90, height: 16)
         let f = row.flags
         setKind(f.contains(.image) ? "IMAGE" : f.contains(.files) ? "FILES"
-            : f.contains(.color) ? "COLOR" : f.contains(.link) ? "LINK" : f.contains(.email) ? "EMAIL" : "TEXT")
+            : f.contains(.color) ? "COLOR" : f.contains(.link) ? "LINK" : "TEXT")
     }
 
     func setKind(_ s: String) {
