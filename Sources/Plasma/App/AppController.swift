@@ -59,7 +59,7 @@ final class AppController {
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.appSwitched() } }
-        let interval = TimeInterval(max(1, min(60, Preferences.secretTTL)))
+        let interval = TimeInterval(max(1, min(10, Preferences.secretTTL)))  // a secret clears at most ~10 s late
         sweeper = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.maintain() }
         }
