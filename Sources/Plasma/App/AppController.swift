@@ -248,6 +248,7 @@ final class AppController {
         NSApp.activate(ignoringOtherApps: true)
         guard a.runModal() == .alertFirstButtonReturn else { return }
         perform(.clear)
+        deleted.removeAll()  // what was deleted before can't come back with ⌘Z either
         cleanUpFiles()
         refresh()
     }
