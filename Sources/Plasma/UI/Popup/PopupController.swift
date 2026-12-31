@@ -127,6 +127,7 @@ final class PopupController: NSObject {
     func hide() {
         guard isOpen else { return }
         isOpen = false
+        revealed = 0  // a shown password is hidden again next time
         hiddenAt = CFAbsoluteTimeGetCurrent()
         panel.orderOut(nil)
         if QLPreviewPanel.sharedPreviewPanelExists(), QLPreviewPanel.shared().isVisible { QLPreviewPanel.shared().orderOut(nil) }
