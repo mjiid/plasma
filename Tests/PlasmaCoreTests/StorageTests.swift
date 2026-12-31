@@ -167,6 +167,37 @@ import Testing
         #expect(store.load().history == h)
     }
 
+    @Test func aLogThatCantBeEmptiedIsNotAppendedTo() throws {
+        let dir = try tempDir()
+        let store = HistoryStore(dir: dir, sealer: PlainSealer())
+        var h = History()
+        h.add("first")
+        try store.record(.add(id: 1, text: "first", app: "", at: 0, kind: .text), in: h)
+        // A folder where the empty log would go: history.json is written, emptying the log fails.
+        try FileManager.default.removeItem(at: store.logURL)
+        try FileManager.default.createDirectory(at: store.logURL, withIntermediateDirectories: false)
+        #expect(throws: (any Error).self) { try store.save(h) }
+        try FileManager.default.removeItem(at: store.logURL)
+        try "\(String(decoding: HistoryCoding.encode(Op.add(id: 1, text: "first", app: "", at: 0, kind: .text)), as: UTF8.self))\n"
+            .write(to: store.logURL, atomically: true, encoding: .utf8)
+        // The next change saves in full (and empties the log) instead of appending to the stale log.
+        let op = Op.add(id: h.nextId, text: "newer", app: "", at: 0, kind: .text)
+        h.apply(op)
+        try store.record(op, in: h)
+        #expect(try Data(contentsOf: store.logURL).isEmpty)
+        #expect(store.load().history == h)
+    }
+
+    @Test func anUnreadableHistoryThatCantBeCopiedAsideIsNotSaved() throws {
+        let dir = try tempDir()
+        let store = HistoryStore(dir: dir, sealer: PlainSealer())
+        try "{not json".write(to: store.snapshotURL, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: dir.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path) }
+        let loaded = store.load()
+        #expect(!loaded.intact && !loaded.safeToSave)
+    }
+
     @Test func goodLinesAfterABadOneAreStillReplayed() throws {
         let dir = try tempDir()
         let store = HistoryStore(dir: dir, sealer: PlainSealer())

@@ -34,6 +34,12 @@ func launch() -> AppController {
     case let .success(sealer):
         let store = HistoryStore(dir: dir, sealer: sealer)
         let loaded = store.load()
+        guard loaded.safeToSave else {
+            let app = AppController(history: loaded.history, store: nil, encryptionNote: "Locked: part of your history can't be read or copied aside.")
+            app.start()
+            app.say("Part of your history can't be read, and couldn't be copied aside. Nothing is saved until this is fixed.")
+            return app
+        }
         let app = AppController(history: loaded.history, store: store,
                                 encryptionNote: "On. History and images are encrypted (AES-256). The key is a private file only your account can read, left out of backups.")
         // Folds changes logged last time into history.json (and encrypts one saved by an older

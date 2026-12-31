@@ -32,6 +32,9 @@ public final class HistoryStore {
         public var history: History
         /// False when a file couldn't be read and was copied aside.
         public var intact: Bool
+        /// False when an unreadable file couldn't be copied aside either: then nothing may be saved,
+        /// or the only copy of that history would be replaced.
+        public var safeToSave = true
     }
 
     public func load() -> Loaded {
@@ -42,14 +45,13 @@ public final class HistoryStore {
                let plain = sealer.open(text: text), let h = HistoryCoding.decode(Data(plain.utf8)) {
                 history = h
             } else {
-                keepAside(snapshotURL)
                 intact = false
+                if !keepAside(snapshotURL) { return Loaded(history: history, intact: false, safeToSave: false) }
             }
         }
         guard let data = try? Data(contentsOf: logURL) else { return Loaded(history: history, intact: intact) }
         guard let text = String(data: data, encoding: .utf8) else {
-            keepAside(logURL)
-            return Loaded(history: history, intact: false)
+            return Loaded(history: history, intact: false, safeToSave: keepAside(logURL))
         }
         let lines = text.split(separator: "\n")
         var ops: [Op] = [], keptAside = false
@@ -59,7 +61,7 @@ public final class HistoryStore {
             } else if i + 1 < lines.count, !keptAside {
                 // A crash mid-append leaves at most a torn last line; anything else is kept aside,
                 // and the good lines after it are still replayed.
-                keepAside(logURL)
+                if !keepAside(logURL) { return Loaded(history: history, intact: false, safeToSave: false) }
                 keptAside = true
                 intact = false
             }
@@ -89,7 +91,14 @@ public final class HistoryStore {
             throw CocoaError(.fileWriteUnknown)
         }
         try Data(text.utf8).write(to: snapshotURL, options: .atomic)
-        try Data().write(to: logURL, options: .atomic)
+        do {
+            try Data().write(to: logURL, options: .atomic)
+        } catch {
+            // The log now repeats what history.json holds, and a launch would skip it whole, newer
+            // lines too: so append nothing to it, and save in full until it can be emptied.
+            logged = HistoryStore.compactAt
+            throw error
+        }
         logged = 0
     }
 
@@ -137,14 +146,15 @@ public final class HistoryStore {
     }
 
     /// Copies `file` aside, never over an earlier copy: a second one gets its own number.
-    func keepAside(_ file: URL) {
+    /// Whether the copy was made.
+    func keepAside(_ file: URL) -> Bool {
         var to = file.appendingPathExtension("unreadable")
         var n = 2
         while FileManager.default.fileExists(atPath: to.path) {
             to = file.appendingPathExtension("unreadable.\(n)")
             n += 1
         }
-        try? FileManager.default.copyItem(at: file, to: to)
+        return (try? FileManager.default.copyItem(at: file, to: to)) != nil
     }
 
     // MARK: images and formatting files
