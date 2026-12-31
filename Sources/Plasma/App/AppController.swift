@@ -170,7 +170,8 @@ final class AppController {
     private func paste(_ ids: [UInt64], mode: PasteMode) {
         if ids.count == 1 {
             guard let c = history.find(ids[0]) else { return }
-            if write(c, plain: mode == .plain) { Paster.returnToPrevious(paste: mode != .copyOnly) } else { say("Couldn't copy that clip") }
+            guard write(c, plain: mode == .plain) else { return say("Couldn't copy that clip") }
+            Paster.returnToPrevious(paste: mode != .copyOnly)
             // A password or key goes from the history once it's pasted, and from the clipboard later.
             monitor?.ignoreCurrent()
             if clearsAfterUse(c) {
