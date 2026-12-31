@@ -31,11 +31,11 @@ public struct ClipMeta: Sendable {
     }
 }
 
-/// The search box: words to match, plus `is:<kind>` filters (a prefix is enough: `is:img`) and
-/// `from:<app>`.
+/// The search box: words to match, plus `is:<kind>` filters (a prefix is enough when only one
+/// filter starts with it: `is:im`) and `from:<app>`. Anything else, `is:foo` included, is searched
+/// for as words.
 public struct Query: Equatable, Sendable {
     public enum Filter: String, CaseIterable, Sendable {
-        // In the order a short prefix picks: `is:c` is color.
         case image, file, link, color, text, pinned, today, yesterday, week
     }
 
@@ -48,9 +48,10 @@ public struct Query: Equatable, Sendable {
         var words: [Substring] = []
         for w in input.split(separator: " ") {
             let lw = w.lowercased()
-            if lw.hasPrefix("is:"), lw.count > 3 {
-                let v = lw.dropFirst(3)
-                if let f = Filter.allCases.first(where: { $0.rawValue.hasPrefix(v) }) { filters.append(f) }
+            let v = lw.dropFirst(3)
+            let named = Filter.allCases.filter { $0.rawValue.hasPrefix(v) }
+            if lw.hasPrefix("is:"), lw.count > 3, let f = Filter(rawValue: String(v)) ?? (named.count == 1 ? named[0] : nil) {
+                filters.append(f)
             } else if lw.hasPrefix("from:"), lw.count > 5 {
                 from = String(lw.dropFirst(5))
             } else {

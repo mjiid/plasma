@@ -110,4 +110,12 @@ import Testing
         #expect(found.count == 1 && h.clips[found[0]].kind == .image)
         #expect(find(h, "is:image total due").count == 1)
     }
+
+    @Test func onlyKnownFiltersFilter() {
+        #expect(Query("is:im cat").filters == [.image] && Query("is:im cat").words == "cat")
+        #expect(Query("is:today").filters == [.today])
+        // Unknown or ambiguous (text, today) filters are searched for as words, not dropped.
+        #expect(Query("is:foo bar").filters.isEmpty && Query("is:foo bar").words == "is:foo bar")
+        #expect(Query("is:t").filters.isEmpty && Query("is:t").words == "is:t")
+    }
 }
