@@ -93,7 +93,9 @@ final class Attachments {
             let ext = url.pathExtension
             if ext == "png" {
                 if images.contains(name) {
-                    if let d = try? Data(contentsOf: url), !d.starts(with: Data("PLS1".utf8)) { _ = store.writeFile(d, to: url) }
+                    // Only an image saved before encryption is read whole, to encrypt it.
+                    let head = (try? FileHandle(forReadingFrom: url))?.readData(ofLength: 4)
+                    if let head, head != Data("PLS1".utf8), let d = try? Data(contentsOf: url) { _ = store.writeFile(d, to: url) }
                     continue
                 }
                 thumbnails[name] = nil
