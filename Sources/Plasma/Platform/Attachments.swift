@@ -1,0 +1,129 @@
+import AppKit
+import CommonCrypto
+import PlasmaCore
+
+/// What's saved beside the history in `images/`, encrypted like it: each image clip's PNG, and
+/// the formatting a text clip was copied with.
+@MainActor
+final class Attachments {
+    private let store: HistoryStore
+    private var thumbnails: [String: NSImage] = [:]
+
+    init(store: HistoryStore) { self.store = store }
+
+    private var dir: URL { store.imagesDir }
+
+    func url(ofImage name: String) -> URL { dir.appendingPathComponent((name as NSString).lastPathComponent) }
+
+    // MARK: images
+
+    /// Saves a copied image as `<hash>.png` (a repeat copy reuses the file) and answers the clip text,
+    /// `Image W × H\nNAME.png`.
+    func saveImage(_ image: Pasteboard.Image) -> String? {
+        let name = Attachments.hash(image.png) + ".png"
+        let url = url(ofImage: name)
+        if !FileManager.default.fileExists(atPath: url.path), !store.writeFile(image.png, to: url) { return nil }
+        return "Image \(image.width) × \(image.height)\n\(name)"
+    }
+
+    /// Reads and decrypts the PNG when called, on any thread: for reading its text in the background.
+    func loader(forImage name: String) -> @Sendable () -> Data? {
+        let url = url(ofImage: name), sealer = store.sealer
+        return { (try? Data(contentsOf: url)).flatMap(sealer.openFile) }
+    }
+
+    func png(named name: String) -> Data? { name.isEmpty ? nil : store.readFile(url(ofImage: name)) }
+
+    func fileSize(ofImage name: String) -> Int {
+        (try? FileManager.default.attributesOfItem(atPath: url(ofImage: name).path)[.size] as? Int) ?? 0
+    }
+
+    /// A decoded copy at most `pixels` on its longest side; ImageIO never decodes the full image.
+    func image(named name: String, pixels: CGFloat) -> NSImage? {
+        guard let png = png(named: name), let src = CGImageSourceCreateWithData(png as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                        kCGImageSourceThumbnailMaxPixelSize: pixels,
+                                        kCGImageSourceCreateThumbnailWithTransform: true]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary) else { return nil }
+        return NSImage(cgImage: cg, size: .zero)
+    }
+
+    /// A row's icon for an image clip: a small thumbnail, made once.
+    func thumbnail(named name: String) -> NSImage? {
+        if let t = thumbnails[name] { return t }
+        let t = image(named: name, pixels: 96)
+        thumbnails[name] = t
+        return t
+    }
+
+    // MARK: formatting
+
+    private func richBase(_ text: String) -> URL { dir.appendingPathComponent("t" + Attachments.hash(Data(text.utf8))) }
+
+    /// Keeps `rich` as the formatting of `text`, replacing any it had.
+    func keepRich(_ rich: RichText?, for text: String) {
+        let base = richBase(text)
+        for f in [RichText.Format.rtf, .html] { try? FileManager.default.removeItem(at: base.appendingPathExtension(f.rawValue)) }
+        guard let rich else { return }
+        _ = store.writeFile(rich.data, to: base.appendingPathExtension(rich.format.rawValue))
+    }
+
+    func rich(for text: String) -> RichText? {
+        let base = richBase(text)
+        for f in [RichText.Format.rtf, .html] {
+            if let d = store.readFile(base.appendingPathExtension(f.rawValue)) { return RichText(data: d, format: f) }
+        }
+        return nil
+    }
+
+    func hasRich(for text: String) -> Bool {
+        let base = richBase(text)
+        return [RichText.Format.rtf, .html].contains { FileManager.default.fileExists(atPath: base.appendingPathExtension($0.rawValue).path) }
+    }
+
+    // MARK: cleaning up
+
+    /// Removes the files no kept clip uses, and encrypts PNGs saved before encryption.
+    func removeUnused(keeping clips: [Clip]) {
+        let images = Set(clips.lazy.filter { $0.kind == .image }.map(\.imageName))
+        let rich = Set(clips.lazy.filter { $0.kind == .text }.map { "t" + Attachments.hash(Data($0.text.utf8)) })
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        for name in names {
+            let url = dir.appendingPathComponent(name)
+            let ext = url.pathExtension
+            if ext == "png" {
+                if images.contains(name) {
+                    if let d = try? Data(contentsOf: url), !d.starts(with: Data("PLS1".utf8)) { _ = store.writeFile(d, to: url) }
+                    continue
+                }
+                thumbnails[name] = nil
+            } else if !(name.hasPrefix("t") && (ext == "rtf" || ext == "html")) || rich.contains(url.deletingPathExtension().lastPathComponent) {
+                continue
+            }
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    // MARK: Quick Look and other apps
+
+    /// Other apps need a plain file: a decrypted copy in a private temporary folder, removed when
+    /// Plasma quits or next starts.
+    func plainCopy(ofImage name: String) -> URL? {
+        guard let png = png(named: name) else { return nil }
+        let tmp = Attachments.tempDir
+        try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let url = tmp.appendingPathComponent((name as NSString).lastPathComponent)
+        return (try? png.write(to: url, options: .atomic)) != nil ? url : nil
+    }
+
+    nonisolated static var tempDir: URL { FileManager.default.temporaryDirectory.appendingPathComponent("Plasma") }
+
+    nonisolated static func removeTempFiles() { try? FileManager.default.removeItem(at: tempDir) }
+
+    /// The first 10 bytes of SHA-256, in hex: the file names older versions gave.
+    nonisolated static func hash(_ data: Data) -> String {
+        var sum = [UInt8](repeating: 0, count: Int(CC_SHA256_DIGEST_LENGTH))
+        data.withUnsafeBytes { _ = CC_SHA256($0.baseAddress, CC_LONG(data.count), &sum) }
+        return sum.prefix(10).map { String(format: "%02x", $0) }.joined()
+    }
+}
