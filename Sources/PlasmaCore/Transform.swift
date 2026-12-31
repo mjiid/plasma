@@ -2,7 +2,7 @@ import Foundation
 
 /// ⌘T: the selected text pasted changed. The result is pasted and saved as a clip of its own.
 public enum Transform: CaseIterable, Sendable {
-    case trim, upper, lower, title, jsonPretty, jsonCompact, urlDecode, urlEncode, untrack, base64Decode, base64Encode
+    case trim, upper, lower, title, jsonPretty, jsonCompact, urlDecode, urlEncode, base64Decode, base64Encode
 
     public var title: String {
         switch self {
@@ -14,7 +14,6 @@ public enum Transform: CaseIterable, Sendable {
         case .jsonCompact: "JSON on one line"
         case .urlDecode: "URL-decoded"
         case .urlEncode: "URL-encoded"
-        case .untrack: "Link without tracking"
         case .base64Decode: "Base64-decoded"
         case .base64Encode: "Base64-encoded"
         }
@@ -40,11 +39,6 @@ public enum Transform: CaseIterable, Sendable {
             var ok = CharacterSet.alphanumerics
             ok.insert(charactersIn: "-._~")
             return s.addingPercentEncoding(withAllowedCharacters: ok)
-        case .untrack:
-            guard var u = URLComponents(string: s.trimmingCharacters(in: .whitespacesAndNewlines)), u.host != nil else { return nil }
-            let kept = (u.queryItems ?? []).filter { !Transform.isTracking($0.name) }
-            u.queryItems = kept.isEmpty ? nil : kept
-            return u.string
         case .base64Decode:
             var t = s.trimmingCharacters(in: .whitespacesAndNewlines)
                 .replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
@@ -60,7 +54,6 @@ public enum Transform: CaseIterable, Sendable {
         let link = isLink || t.hasPrefix("http")
         let json = (t.hasPrefix("{") || t.hasPrefix("[")) && respacedJSON(t, pretty: false) != nil
         var picks: [Transform] = []
-        if link { picks.append(.untrack) }
         if json { picks += [.jsonPretty, .jsonCompact] }
         picks.append(.trim)
         if !link && !json { picks += [.upper, .lower, .title] }
@@ -73,12 +66,6 @@ public enum Transform: CaseIterable, Sendable {
             return (tr, after)
         }
     }
-
-    static let trackingParams: Set<String> = ["fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "yclid", "twclid",
-                                              "igshid", "mc_cid", "mc_eid", "_hsenc", "_hsmi", "ref_src", "si", "spm",
-                                              "oly_enc_id", "vero_id"]
-
-    static func isTracking(_ name: String) -> Bool { name.hasPrefix("utm_") || trackingParams.contains(name) }
 
     /// JSON re-spaced with its keys kept in their order (a parse-and-print would sort them),
     /// or nil unless it parses.

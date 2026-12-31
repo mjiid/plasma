@@ -29,7 +29,7 @@ Press **⇧⌘V** (changeable in Settings) or click the menu-bar icon, type to s
 | ⌘1 – ⌘9 | paste that row |
 | ⌘P | pin (pins stay on top and survive Clear) |
 | ⌘⌫ / ⌘Z | delete / bring it back |
-| ⌘T | paste it changed: tidy JSON, link without tracking, case, URL or Base64 coding |
+| ⌘T | paste it changed: tidy JSON, case, URL or Base64 coding |
 | ⌘Y / ⌘O | Quick Look / open |
 | ⌘, | Settings |
 

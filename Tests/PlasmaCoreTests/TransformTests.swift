@@ -8,12 +8,6 @@ import Testing
         #expect(Transform.jsonPretty.apply("{not json") == nil)
     }
 
-    @Test func trackingRemovedFromLinks() {
-        #expect(Transform.untrack.apply("https://x.com/a?utm_source=t&id=7&fbclid=z") == "https://x.com/a?id=7")
-        #expect(Transform.untrack.apply("https://x.com/a?utm_source=t") == "https://x.com/a")
-        #expect(Transform.untrack.apply("not a link") == nil)
-    }
-
     @Test func textChanges() {
         #expect(Transform.trim.apply("  a  \n\n\n  b \n") == "a\n\nb")
         #expect(Transform.upper.apply("abc") == "ABC" && Transform.title.apply("hello world") == "Hello World")
@@ -25,6 +19,6 @@ import Testing
         let json = Transform.offered(for: #"{"name":"Plasma","version":"0.1"}"#, isLink: false).map(\.0)
         #expect(json.contains(.jsonPretty) && !json.contains(.upper) && !json.contains(.urlEncode))
         let link = Transform.offered(for: "https://x.com/?utm_source=a", isLink: true).map(\.0)
-        #expect(link.first == .untrack && !link.contains(.base64Encode))
+        #expect(!link.contains(.upper) && !link.contains(.base64Encode))
     }
 }
