@@ -98,4 +98,14 @@ import Testing
         e.add("Image 2 × 2\nblank.png\n", kind: .image)
         #expect(e.clips[0].imageRead && e.clips[0].imageName == "blank.png")
     }
+
+    @Test func aFileAndItsPathAsTextAreTwoClips() {
+        var h = History()
+        h.add("/Users/me/a.pdf", kind: .files)
+        h.add("/Users/me/a.pdf")
+        #expect(h.clips.map(\.kind) == [.text, .files])
+        // The same file copied again moves its own clip up; the text one stays.
+        h.add("/Users/me/a.pdf", kind: .files)
+        #expect(h.clips.map(\.kind) == [.files, .text])
+    }
 }

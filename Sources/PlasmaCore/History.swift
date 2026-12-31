@@ -30,7 +30,7 @@ public struct History: Sendable {
         ids.reserveCapacity(clips.count)
         for c in clips { ids.append(appId(c.app)) }
         meta = History.metas(clips, ids)
-        idOfText = Dictionary(clips.map { (TextKey($0.text), $0.id) }, uniquingKeysWith: { first, _ in first })
+        idOfText = Dictionary(clips.map { (TextKey($0.text, $0.kind), $0.id) }, uniquingKeysWith: { first, _ in first })
         version &+= 1
     }
 
@@ -81,9 +81,9 @@ public struct History: Sendable {
     @discardableResult
     public mutating func add(_ text: String, app: String = "", at: UInt64 = 0, kind: Clip.Kind = .text) -> Bool {
         if text.allSatisfy(\.isWhitespace) { return false }
-        if clips.first?.text == text { return false }
+        if clips.first?.text == text && clips.first?.kind == kind { return false }
         var pinned = false
-        if let old = idOfText[TextKey(text)], let i = index(of: old) {
+        if let old = idOfText[TextKey(text, kind)], let i = index(of: old) {
             pinned = clips[i].pinned
             clips.remove(at: i)
             meta.remove(at: i)
@@ -91,7 +91,7 @@ public struct History: Sendable {
         let clip = Clip(id: nextId, text: text, pinned: pinned, app: app, at: at, kind: kind)
         clips.insert(clip, at: 0)
         meta.insert(ClipMeta(clip, app: appId(app)), at: 0)
-        idOfText[TextKey(text)] = nextId
+        idOfText[TextKey(text, kind)] = nextId
         nextId += 1
         version &+= 1
         return true
@@ -111,7 +111,7 @@ public struct History: Sendable {
         keptMeta.reserveCapacity(clips.count)
         for (c, m) in zip(clips, meta) {
             if ids.contains(c.id) {
-                let k = TextKey(c.text)
+                let k = TextKey(c.text, c.kind)
                 if idOfText[k] == c.id { idOfText[k] = nil }
             } else {
                 keptClips.append(c)
@@ -124,7 +124,7 @@ public struct History: Sendable {
     }
 
     private mutating func forget(_ i: Int) {
-        let k = TextKey(clips[i].text)
+        let k = TextKey(clips[i].text, clips[i].kind)
         if idOfText[k] == clips[i].id { idOfText[k] = nil }
         clips.remove(at: i)
         meta.remove(at: i)
@@ -136,7 +136,7 @@ public struct History: Sendable {
         let at = min(pos, clips.count)
         clips.insert(clip, at: at)
         meta.insert(ClipMeta(clip, app: appId(clip.app)), at: at)
-        idOfText[TextKey(clip.text)] = clip.id
+        idOfText[TextKey(clip.text, clip.kind)] = clip.id
         version &+= 1
     }
 
@@ -149,11 +149,11 @@ public struct History: Sendable {
     /// Replaces a clip's text: an image's, once the text in it has been read.
     public mutating func retext(_ id: UInt64, _ text: String) {
         guard let i = index(of: id) else { return }
-        let k = TextKey(clips[i].text)
+        let k = TextKey(clips[i].text, clips[i].kind)
         if idOfText[k] == id { idOfText[k] = nil }
         clips[i].text = text
         meta[i] = ClipMeta(clips[i], app: meta[i].app)
-        idOfText[TextKey(text)] = id
+        idOfText[TextKey(text, clips[i].kind)] = id
         version &+= 1
     }
 
@@ -196,20 +196,25 @@ extension History: Equatable {
     public static func == (a: History, b: History) -> Bool { a.clips == b.clips && a.nextId == b.nextId }
 }
 
-/// A text as a dictionary key, hashed and compared by its UTF-8 bytes: `String`'s own hashing
-/// normalizes Unicode first, which made indexing a big history several times slower.
+/// A clip's text and kind as a dictionary key: the same copy is the same text of the same kind, so
+/// a file and its path copied as text stay two clips. The text is hashed and compared by its UTF-8
+/// bytes: `String`'s own hashing normalizes Unicode first, which made indexing a big history
+/// several times slower.
 private struct TextKey: Hashable {
     let text: String
+    let kind: Clip.Kind
     let hash: Int
 
-    init(_ text: String) {
+    init(_ text: String, _ kind: Clip.Kind) {
         var text = text
         var h = Hasher()
         text.withUTF8 { h.combine(bytes: UnsafeRawBufferPointer($0)) }
+        h.combine(kind)
         self.text = text
+        self.kind = kind
         hash = h.finalize()
     }
 
     func hash(into hasher: inout Hasher) { hasher.combine(hash) }
-    static func == (a: TextKey, b: TextKey) -> Bool { a.hash == b.hash && a.text.utf8.elementsEqual(b.text.utf8) }
+    static func == (a: TextKey, b: TextKey) -> Bool { a.hash == b.hash && a.kind == b.kind && a.text.utf8.elementsEqual(b.text.utf8) }
 }
