@@ -274,7 +274,7 @@ final class ClipCell: NSTableCellView {
         var tint: NSColor?
         if image == nil {
             let name = f.contains(.image) ? "photo" : f.contains(.link) ? "link" : f.contains(.email) ? "envelope"
-                : f.contains(.code) ? "chevron.left.forwardslash.chevron.right" : f.contains(.lines) ? "text.alignleft" : "text.quote"
+                : f.contains(.lines) ? "text.alignleft" : "text.quote"
             image = Style.symbolImage(name)
             tint = .secondaryLabelColor
         }

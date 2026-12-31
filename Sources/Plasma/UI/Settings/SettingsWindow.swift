@@ -163,7 +163,7 @@ final class SettingsWindow: NSObject {
         let token = Style.attrs(.monospacedSystemFont(ofSize: 11, weight: .medium), .secondaryLabelColor, spacing: 5)
         let keyCap = Style.attrs(.systemFont(ofSize: 11, weight: .semibold), .secondaryLabelColor, spacing: 5)
         let plain = Style.attrs(.systemFont(ofSize: 11), .tertiaryLabelColor, spacing: 5)
-        for (i, f) in ["is:image", "is:file", "is:link", "is:code", "is:today", "from:Safari"].enumerated() {
+        for (i, f) in ["is:image", "is:file", "is:link", "is:pinned", "is:today", "from:Safari"].enumerated() {
             text.append(NSAttributedString(string: (i > 0 ? "   " : "") + f, attributes: token))
         }
         text.append(NSAttributedString(string: "\n", attributes: plain))

@@ -2,7 +2,7 @@ import AppKit
 import PlasmaCore
 
 /// The preview, drawn for what the clip is: files with their icons, a color swatch, a link card,
-/// numbered code, or text set for reading.
+/// or text set for reading.
 @MainActor
 enum PreviewRenderer {
     private static let mono = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)
@@ -16,15 +16,10 @@ enum PreviewRenderer {
         if flags.contains(.color), let color = Style.color(from: t) { return swatch(color, width: width) }
         if flags.contains(.link), let url = URL(string: t), let host = url.host, !host.isEmpty { return link(t, url: url, host: host) }
         if flags.contains(.email) { return email(t) }
-        if flags.contains(.code) && flags.contains(.lines) { return numbered(text) }
         let a = NSMutableAttributedString()
-        if flags.contains(.code) {
-            a.append(text, Style.attrs(.monospacedSystemFont(ofSize: 14, weight: .medium), .labelColor, spacing: 4))
-        } else {
-            // Short clips are set large, so a one-liner doesn't sit tiny in an empty pane.
-            let size: CGFloat = t.count <= 40 ? 24 : t.count <= 140 ? 18 : 14
-            a.append(text, Style.attrs(.systemFont(ofSize: size, weight: size > 14 ? .medium : .regular), .labelColor, spacing: size / 3))
-        }
+        // Short clips are set large, so a one-liner doesn't sit tiny in an empty pane.
+        let size: CGFloat = t.count <= 40 ? 24 : t.count <= 140 ? 18 : 14
+        a.append(text, Style.attrs(.systemFont(ofSize: size, weight: size > 14 ? .medium : .regular), .labelColor, spacing: size / 3))
         return a
     }
 
@@ -85,21 +80,6 @@ enum PreviewRenderer {
         a.append("  \(t)\n", Style.attrs(.systemFont(ofSize: 20, weight: .semibold), .labelColor, spacing: 4))
         a.append("Email address at " + (t.split(separator: "@").last.map(String.init) ?? ""),
                  Style.attrs(.systemFont(ofSize: 13), .secondaryLabelColor, spacing: 4))
-        return a
-    }
-
-    /// Line numbers in a quiet gutter. ponytail: the numbers are part of the text, so a copy from
-    /// the preview includes them; draw them in a ruler if that ever matters.
-    private static func numbered(_ text: String) -> NSMutableAttributedString {
-        let a = NSMutableAttributedString()
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-        let gutter = Style.attrs(mono, NSColor.secondaryLabelColor.withAlphaComponent(0.6), spacing: 3)
-        let code = Style.attrs(mono, .labelColor, spacing: 3)
-        let width = String(lines.count).count
-        for (i, line) in lines.prefix(5_000).enumerated() {
-            a.append(String(repeating: " ", count: width - String(i + 1).count) + "\(i + 1)  ", gutter)
-            a.append(i + 1 < lines.count ? line + "\n" : String(line), code)
-        }
         return a
     }
 

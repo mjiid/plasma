@@ -36,7 +36,7 @@ public struct ClipMeta: Sendable {
 public struct Query: Equatable, Sendable {
     public enum Filter: String, CaseIterable, Sendable {
         // In the order a short prefix picks: `is:c` is color.
-        case image, file, link, color, code, email, text, pinned, today, yesterday, week
+        case image, file, link, color, email, text, pinned, today, yesterday, week
     }
 
     /// The words, lowercased and single-spaced.
@@ -102,7 +102,6 @@ public struct Search: Sendable {
             case .file: return m.flags.contains(.files)
             case .link: return m.flags.contains(.link)
             case .color: return m.flags.contains(.color)
-            case .code: return m.flags.contains(.code)
             case .email: return m.flags.contains(.email)
             case .text: return c.kind == .text
             case .pinned: return c.pinned

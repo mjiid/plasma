@@ -6,8 +6,6 @@ import Testing
         #expect(Kinds.isColor("#8B5CF6") && Kinds.isColor("#fff") && Kinds.isColor("rgb(1, 2, 3)"))
         #expect(!Kinds.isColor("#hashtag here") && !Kinds.isColor("#1234"))
         #expect(Kinds.isEmail("ada@example.com") && !Kinds.isEmail("see a@b.c now") && !Kinds.isEmail("https://x.com/@ada"))
-        #expect(Kinds.isCode("fn main() {\n}") && Kinds.isCode("git status") && !Kinds.isCode("hello\nworld") && !Kinds.isCode("gitlab rocks"))
-        #expect(Kinds.isCode("{\"a\":1}") && Kinds.isCode("[{\"b\":\"c\"}]") && !Kinds.isCode("{just braces}") && !Kinds.isCode("[draft]"))
     }
 }
 
