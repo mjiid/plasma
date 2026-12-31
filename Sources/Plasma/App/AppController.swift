@@ -120,7 +120,9 @@ final class AppController {
     private func clipboardChanged() {
         guard !Pasteboard.isPrivate else { return }
         let now = Self.now
-        let app = leftApp ?? Paster.frontAppPath
+        // The app in front as the switch notifications tell it, so a check that runs before the
+        // notification of a switch away still credits the app the copy was made in.
+        let app = leftApp ?? lastFront
         guard !Preferences.isIgnored(app) else { return }
         // Files first (Finder also puts their names as text), then text, then an image (Office
         // apps put a picture of the text alongside it).
