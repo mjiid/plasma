@@ -68,8 +68,6 @@ public struct History: Sendable {
         clips.first { $0.kind == .image && $0.imageName == name }
     }
 
-    /// The PNGs the history still uses.
-    public var imageNames: Set<String> { Set(clips.lazy.filter { $0.kind == .image }.map(\.imageName)) }
 
     /// Unpinned clips copied before `before` (Unix seconds): the ones "Keep history" lets go.
     /// Clips with no time (saved by old versions) are kept.

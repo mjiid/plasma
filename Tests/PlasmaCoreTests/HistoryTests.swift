@@ -48,9 +48,8 @@ import Testing
         h.add("/Users/me/a.pdf\n/Users/me/b.png", kind: .files)
         h.add("plain")
         #expect(h.clips[2].imageName == "ab12.png" && h.clips[0].imageName == "")
-        #expect(h.imageNames == ["ab12.png"])
         h.apply(.add(id: 4, text: "Image 1 × 1\ncd34.png", app: "", at: 0, kind: .image))
-        #expect(h.clips[0].kind == .image && h.imageNames == ["cd34.png", "ab12.png"])
+        #expect(h.clips[0].kind == .image && h.clips[0].imageName == "cd34.png")
     }
 
     @Test func deletedClipComesBackWhereItWas() {
