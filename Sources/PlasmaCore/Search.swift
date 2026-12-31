@@ -1,4 +1,3 @@
-import Dispatch
 import Foundation
 
 /// What search and the list need per clip, worked out once when the clip is added.

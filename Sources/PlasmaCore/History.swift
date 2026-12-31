@@ -1,4 +1,3 @@
-import Dispatch
 import Foundation
 
 /// The clipboard history: every copy, newest first, kept until you delete it.
