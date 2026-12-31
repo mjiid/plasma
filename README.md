@@ -4,6 +4,8 @@ The clipboard that never forgets and never bloats. A menu-bar clipboard history 
 
 > **Vibe-coded for personal use.** Built with AI (Claude Code) for myself and shared as is: no support, no warranty.
 
+Issues and pull requests are welcome, though I may be slow to respond.
+
 Free and open source (MIT). Everything stays on your Mac: Plasma makes no network connections.
 
 ## Install
