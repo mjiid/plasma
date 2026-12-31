@@ -1,0 +1,30 @@
+import Testing
+@testable import PlasmaCore
+
+@Suite struct TransformTests {
+    @Test func jsonTidiedWithKeysInOrder() {
+        #expect(Transform.jsonPretty.apply(#"{"b":1,"a":[1,2],"e":{}}"#) == "{\n  \"b\": 1,\n  \"a\": [\n    1,\n    2\n  ],\n  \"e\": {}\n}")
+        #expect(Transform.jsonCompact.apply("{\n \"b\" : 1 ,\n \"s\": \"a b\"\n}") == #"{"b":1,"s":"a b"}"#)
+        #expect(Transform.jsonPretty.apply("{not json") == nil)
+    }
+
+    @Test func trackingRemovedFromLinks() {
+        #expect(Transform.untrack.apply("https://x.com/a?utm_source=t&id=7&fbclid=z") == "https://x.com/a?id=7")
+        #expect(Transform.untrack.apply("https://x.com/a?utm_source=t") == "https://x.com/a")
+        #expect(Transform.untrack.apply("not a link") == nil)
+    }
+
+    @Test func textChanges() {
+        #expect(Transform.trim.apply("  a  \n\n\n  b \n") == "a\n\nb")
+        #expect(Transform.upper.apply("abc") == "ABC" && Transform.title.apply("hello world") == "Hello World")
+        #expect(Transform.urlEncode.apply("a b&c") == "a%20b%26c" && Transform.urlDecode.apply("a+b%26c") == "a b&c")
+        #expect(Transform.base64Encode.apply("hi") == "aGk=" && Transform.base64Decode.apply("aGk") == "hi")
+    }
+
+    @Test func onlyFittingTransformsOffered() {
+        let json = Transform.offered(for: #"{"name":"Plasma","version":"0.1"}"#, isLink: false).map(\.0)
+        #expect(json.contains(.jsonPretty) && !json.contains(.upper) && !json.contains(.urlEncode))
+        let link = Transform.offered(for: "https://x.com/?utm_source=a", isLink: true).map(\.0)
+        #expect(link.first == .untrack && !link.contains(.base64Encode))
+    }
+}
