@@ -246,8 +246,13 @@ final class SettingsWindow: NSObject {
         shortcutNote = ""
         refreshSoon()
         recorder = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
-            MainActor.assumeIsolated { self?.recorded(e) }
-            return nil
+            // A key for another window (Settings closed, the popup open) stops recording.
+            let mine = MainActor.assumeIsolated {
+                guard let self, e.window === self.window else { self?.stopRecording(); return false }
+                self.recorded(e)
+                return true
+            }
+            return mine ? nil : e
         }
     }
 
