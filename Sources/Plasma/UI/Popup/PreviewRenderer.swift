@@ -75,7 +75,7 @@ enum PreviewRenderer {
 
     /// The bold, italics and underlines `rtf` has, laid over `a` when it's the same text.
     static func applyFormatting(of rtf: Data, to a: NSMutableAttributedString) {
-        guard let r = NSAttributedString(rtf: rtf, documentAttributes: nil), r.string == a.string else { return }
+        guard let r = NSAttributedString(rtf: rtf, documentAttributes: nil), r.string.utf16.elementsEqual(a.string.utf16) else { return }
         let fonts = NSFontManager.shared
         // Regular weight underneath, so the bold words stand out.
         a.enumerateAttribute(.font, in: NSRange(location: 0, length: a.length)) { f, range, _ in
