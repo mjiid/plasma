@@ -35,7 +35,8 @@ enum Text {
     }
 
     /// Whether `needle` (lowercase ASCII) is in `text`, ignoring case and Latin accents:
-    /// "ecole" finds "École". Folds as it reads, so no copy of `text` is made.
+    /// "ecole" finds "École", with its accent in one character or as a combining mark after the
+    /// letter. Folds as it reads, so no copy of `text` is made.
     static func containsFoldedLatin(_ text: String, _ needle: [UInt8]) -> Bool {
         guard let first = needle.first else { return true }
         var text = text
@@ -47,6 +48,7 @@ enum Text {
                     if c == first {
                         var j = i + width, k = 1
                         while k < n.count, j < h.count {
+                            if isCombiningMark(h, j) { j += 2; continue }
                             let (d, w) = foldedAt(h, j)
                             guard d == n[k] else { break }
                             j += w
@@ -59,6 +61,12 @@ enum Text {
                 return false
             }
         }
+    }
+
+    /// Whether a combining accent (U+0300…U+036F, UTF-8 CC 80…CD AF) starts at `i`.
+    @inline(__always) private static func isCombiningMark(_ h: UnsafeBufferPointer<UInt8>, _ i: Int) -> Bool {
+        guard i + 1 < h.count else { return false }
+        return h[i] == 0xCC && h[i + 1] >= 0x80 || h[i] == 0xCD && h[i + 1] &- 0x80 < 0x30
     }
 
     /// The byte at `i` folded (ASCII case, or an accented Latin letter to its base letter) and how
