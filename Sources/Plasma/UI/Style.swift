@@ -1,4 +1,5 @@
 import AppKit
+import PlasmaCore
 
 /// The few view and text styles the popup and Settings share.
 @MainActor
@@ -80,24 +81,9 @@ enum Style {
         return NSAttributedString(attachment: a)
     }
 
-    /// `#RGB`, `#RRGGBB`, `#RRGGBBAA` or `rgb(a)(r, g, b[, a])`.
     static func color(from text: String) -> NSColor? {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if t.hasPrefix("#") {
-            let hex = t.dropFirst()
-            guard let v = UInt64(hex, radix: 16) else { return nil }
-            func c(_ shift: UInt64, _ mask: UInt64) -> CGFloat { CGFloat((v >> shift) & mask) / CGFloat(mask) }
-            switch hex.count {
-            case 3: return NSColor(srgbRed: c(8, 15), green: c(4, 15), blue: c(0, 15), alpha: 1)
-            case 6: return NSColor(srgbRed: c(16, 255), green: c(8, 255), blue: c(0, 255), alpha: 1)
-            case 8: return NSColor(srgbRed: c(24, 255), green: c(16, 255), blue: c(8, 255), alpha: c(0, 255))
-            default: return nil
-            }
-        }
-        guard t.hasPrefix("rgb") else { return nil }
-        let n = t.split { !"0123456789.".contains($0) }.compactMap { Double($0) }
-        guard n.count >= 3, n[..<3].allSatisfy({ $0 <= 255 }) else { return nil }
-        return NSColor(srgbRed: n[0] / 255, green: n[1] / 255, blue: n[2] / 255, alpha: n.count > 3 ? min(n[3], 1) : 1)
+        guard let c = Kinds.color(text.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+        return NSColor(srgbRed: c.red, green: c.green, blue: c.blue, alpha: c.alpha)
     }
 
     private static var appNames: [String: String] = [:]

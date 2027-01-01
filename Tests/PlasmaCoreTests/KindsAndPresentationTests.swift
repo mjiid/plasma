@@ -6,6 +6,26 @@ import Testing
         #expect(Kinds.isColor("#8B5CF6") && Kinds.isColor("#fff") && Kinds.isColor("rgb(1, 2, 3)"))
         #expect(!Kinds.isColor("#hashtag here") && !Kinds.isColor("#1234"))
     }
+
+    @Test func colorFilterRequiresDrawableComponents() throws {
+        let invalid = ["#xyz", "#+12", "#G0G0G0", "#00ff003z", "rgb(-5, 0, 0)", "rgb(256,0,0)",
+                       "rgb(0,0,0,1)", "rgb(0,,1)", "rgb(1x,2,3)", "rgba(0,0,0)", "rgba(0,0,0,1.2)",
+                       "rgba(0,0,0,-.2)", "rgba(0,0,0,nan)"]
+        var h = History(), s = Search()
+        for text in invalid {
+            #expect(Kinds.color(text) == nil)
+            h.add(text)
+        }
+        let valid = ["#f80", "#ff8800", "#ff880080", "rgba(255, 136, 0, .5)"]
+        for text in valid { h.add(text) }
+        let matches = s.find(Query("is:color"), in: h, today: 1).map { h.clips[$0].text }
+        #expect(matches == Array(valid.reversed()))
+        for text in valid {
+            let c = try #require(Kinds.color(text))
+            #expect(c.red == 1 && c.green == 136.0 / 255 && c.blue == 0)
+            #expect(c.alpha == (text.hasPrefix("rgba") ? 0.5 : text.count == 9 ? 128.0 / 255 : 1))
+        }
+    }
 }
 
 @Suite struct PresentationTests {
