@@ -96,6 +96,11 @@ pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
 let args = CommandLine.arguments
 if args.count == 4, args[1] == "--home", let n = Int(args[3]) {
     let dir = URL(fileURLWithPath: args[2]).appendingPathComponent("Library/Application Support/Plasma")
+    // Never over a history that's there: it may be someone's real one.
+    guard !FileManager.default.fileExists(atPath: dir.path) else {
+        print("\(dir.path) already exists; give a home folder without a Plasma history")
+        exit(1)
+    }
     try! HistoryStore(dir: dir, sealer: AESSealer(passphrase: "harness")).save(generate(n))
     print("saved \(n) clips to \(dir.path)")
 } else {
