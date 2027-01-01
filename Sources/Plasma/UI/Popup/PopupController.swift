@@ -68,7 +68,7 @@ final class PopupController: NSObject {
     /// ones, so its own reuse never kicks in while typing.
     var spareCells: [ClipCell] = []
     var selectionAnchor = -1, selectionLead = -1, extendingSelection = false
-    /// The hidden clip shown for now, until the selection moves.
+    /// The current Quick Look files, until the selection moves or the viewer closes.
     var quickLookItems: [URL] = []
 
     private(set) var isOpen = false
@@ -82,6 +82,7 @@ final class PopupController: NSObject {
                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         super.init()
         build()
+        panel.onQuickLookEnd = { [weak self] in self?.releaseQuickLook() }
     }
 
     // MARK: showing and hiding
@@ -97,7 +98,9 @@ final class PopupController: NSObject {
         enterHint.stringValue = canPaste ? "Paste" : "Copy"
         allow.isHidden = canPaste
         allowFirstRun.isHidden = canPaste
-        emptyHint.stringValue = "Copy anything, then press \(shortcutLabel) to find it again."
+        emptyHint.stringValue = shortcutLabel.isEmpty
+            ? "Copy anything, then click the menu bar icon to find it again."
+            : "Copy anything, then press \(shortcutLabel) to find it again."
         notice.stringValue = ""
         field.stringValue = ""
         isOpen = true
@@ -131,7 +134,7 @@ final class PopupController: NSObject {
         isOpen = false
         hiddenAt = CFAbsoluteTimeGetCurrent()
         panel.orderOut(nil)
-        if QLPreviewPanel.sharedPreviewPanelExists(), QLPreviewPanel.shared().isVisible { QLPreviewPanel.shared().orderOut(nil) }
+        closeQuickLook()
         if !field.stringValue.isEmpty {
             field.stringValue = ""
             delegate?.popupQueryChanged("")
@@ -243,24 +246,33 @@ final class PopupController: NSObject {
 
     // MARK: Quick Look, Open, ⌘T
 
-    /// The files behind a clip: its PNG, or the copied files that still exist; for links (when
-    /// `web`), the address.
-    func urls(of row: Row, web: Bool) -> [URL] {
+    /// Quick Look accepts local files. Open also accepts web links.
+    func urls(of row: Row, forQuickLook: Bool) -> [URL] {
         switch row.clip.kind {
-        case .image: return attachments?.plainCopy(ofImage: row.clip.imageName).map { [$0] } ?? []
+        case .image: return attachments?.plainCopy(ofImage: row.clip.imageName, forQuickLook: forQuickLook).map { [$0] } ?? []
         case .files:
-            return row.clip.text.split(separator: "\n").map(String.init)
+            return Pasteboard.filePaths(in: row.clip.text)
                 .filter { FileManager.default.fileExists(atPath: $0) }.map { URL(fileURLWithPath: $0) }
         case .text:
             let t = row.clip.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            return web && row.flags.contains(.link) ? URL(string: t).map { [$0] } ?? [] : []
+            return !forQuickLook && row.flags.contains(.link) ? URL(string: t).map { [$0] } ?? [] : []
         }
+    }
+
+    private func releaseQuickLook() {
+        quickLookItems = []
+        attachments?.endQuickLook()
+    }
+
+    func closeQuickLook() {
+        if QLPreviewPanel.sharedPreviewPanelExists(), QLPreviewPanel.shared().isVisible { QLPreviewPanel.shared().orderOut(nil) }
+        releaseQuickLook()
     }
 
     func toggleQuickLook() {
         guard let q = QLPreviewPanel.shared() else { return }
-        if q.isVisible { return q.orderOut(nil) }
-        quickLookItems = selectedRow.map { urls(of: $0, web: false) } ?? []
+        if q.isVisible { return closeQuickLook() }
+        quickLookItems = selectedRow.map { urls(of: $0, forQuickLook: true) } ?? []
         guard !quickLookItems.isEmpty else { return NSSound.beep() }
         q.makeKeyAndOrderFront(nil)
         q.level = NSWindow.Level(rawValue: panel.level.rawValue + 1)
@@ -268,7 +280,7 @@ final class PopupController: NSObject {
     }
 
     func openSelected() {
-        let u = selectedRow.map { urls(of: $0, web: true) } ?? []
+        let u = selectedRow.map { urls(of: $0, forQuickLook: false) } ?? []
         guard !u.isEmpty else { return NSSound.beep() }
         hide()
         u.forEach { NSWorkspace.shared.open($0) }
@@ -292,6 +304,7 @@ final class PopupController: NSObject {
 final class PopupPanel: NSPanel {
     var onCancel: () -> Void = {}
     var onCommandKey: (NSEvent) -> Bool = { _ in false }
+    var onQuickLookEnd: () -> Void = {}
     weak var quickLookSource: QLPreviewPanelDataSource?
 
     override var canBecomeKey: Bool { true }
@@ -305,6 +318,7 @@ final class PopupPanel: NSPanel {
     override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
         MainActor.assumeIsolated {
             panel.dataSource = nil
+            onQuickLookEnd()
             if isVisible { makeKey() }
         }
     }
@@ -316,7 +330,9 @@ extension PopupController: QLPreviewPanelDataSource {
     }
 
     nonisolated func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! {
-        MainActor.assumeIsolated { quickLookItems[index] as NSURL }
+        MainActor.assumeIsolated { () -> NSURL? in
+            quickLookItems.indices.contains(index) ? quickLookItems[index] as NSURL : nil
+        }
     }
 }
 

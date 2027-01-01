@@ -5,12 +5,14 @@ import Quartz
 /// The preview pane: the selected clip, or what several picked clips will paste.
 extension PopupController {
     func clearPreview() {
+        closeQuickLook()
         preview.string = ""
         meta.stringValue = ""
         sourceBar.isHidden = true
     }
 
     func showPreview() {
+        if table.numberOfSelectedRows > 1 { return showMany() }
         guard let row = selectedRow else { return clearPreview() }
         sourceBar.show(row)
         let clip = row.clip
@@ -19,7 +21,8 @@ extension PopupController {
         let width = previewScroll.contentSize.width - 40
         let a: NSMutableAttributedString
         if QLPreviewPanel.sharedPreviewPanelExists(), QLPreviewPanel.shared().isVisible {
-            quickLookItems = urls(of: row, web: false)
+            if row.clip.kind != .image { attachments?.endQuickLook() }
+            quickLookItems = urls(of: row, forQuickLook: true)
             QLPreviewPanel.shared().reloadData()
         }
         if clip.kind == .image {
@@ -47,7 +50,10 @@ extension PopupController {
         let a = NSMutableAttributedString()
         let height = previewScroll.contentSize.height - 20
         let name = clip.imageName
-        let image = attachments?.preview(named: name, pixels: 2 * max(width, height)) { [weak self] in self?.showPreview() }
+        let image = attachments?.preview(named: name, pixels: 2 * max(width, height)) { [weak self] in
+            guard let self, table.numberOfSelectedRows == 1, selectedRow?.clip.imageName == name else { return }
+            showPreview()
+        }
         if case let .image(img) = image {
             let k = min(1, width / img.size.width, height / img.size.height)
             let at = NSTextAttachment()
@@ -72,6 +78,7 @@ extension PopupController {
 
     /// Several clips picked: what ↵ will paste, top to bottom.
     func showMany() {
+        closeQuickLook()
         sourceBar.isHidden = true
         let picked = table.selectedRowIndexes.compactMap { row(at: $0) }
         let a = NSMutableAttributedString()

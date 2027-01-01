@@ -7,10 +7,12 @@ import PlasmaCore
 @MainActor
 final class Attachments {
     private let store: HistoryStore
+    private let tempDirectory: URL
+    private var quickLookCopy: URL?
     private var thumbnails: [String: NSImage] = [:]
     /// The last preview made (typing redraws the same selected image often), and the one being made.
-    private var preview: (key: String, value: Preview)?
-    private var decoding: String?
+    private var preview: (name: String, pixels: CGFloat, value: Preview)?
+    private var decoding: (name: String, pixels: CGFloat, request: UUID)?
     private let decoder = DispatchQueue(label: "plasma.preview", qos: .userInitiated)
 
     enum Preview {
@@ -18,7 +20,10 @@ final class Attachments {
         case image(NSImage)
     }
 
-    init(store: HistoryStore) { self.store = store }
+    init(store: HistoryStore, tempDirectory: URL = Attachments.tempDir) {
+        self.store = store
+        self.tempDirectory = tempDirectory
+    }
 
     private var dir: URL { store.imagesDir }
 
@@ -30,8 +35,19 @@ final class Attachments {
     /// can't be read) and answers the clip text, `Image W × H\nNAME.png`.
     func saveImage(_ image: Pasteboard.Image) -> String? {
         let name = Attachments.hash(image.png) + ".png"
-        if png(named: name) == nil, !store.writeFile(image.png, to: url(ofImage: name)) { return nil }
+        // A damaged file can still be readable as legacy, unencrypted bytes.
+        if png(named: name) != image.png {
+            guard store.writeFile(image.png, to: url(ofImage: name)) else { return nil }
+            invalidateImage(name)
+        }
         return "Image \(image.width) × \(image.height)\n\(name)"
+    }
+
+    private func invalidateImage(_ name: String) {
+        thumbnails[name] = nil
+        if preview?.name == name { preview = nil }
+        if decoding?.name == name { decoding = nil }
+        if quickLookCopy?.lastPathComponent == name { endQuickLook() }
     }
 
     /// Reads and decrypts the PNG when called, on any thread: for reading its text in the background.
@@ -49,17 +65,18 @@ final class Attachments {
     /// The image at most `pixels` on its longest side, for the preview. Decoded in the background:
     /// `.loading` until then, and `ready` is called once it's done.
     func preview(named name: String, pixels: CGFloat, ready: @escaping @MainActor () -> Void) -> Preview {
-        let key = "\(name) \(pixels)"
-        if let preview, preview.key == key { return preview.value }
-        guard decoding != key else { return .loading }
-        decoding = key
+        if let preview, preview.name == name, preview.pixels == pixels { return preview.value }
+        if let decoding, decoding.name == name, decoding.pixels == pixels { return .loading }
+        let request = UUID()
+        decoding = (name, pixels, request)
         let load = loader(forImage: name)
         decoder.async {
             let cg = load().flatMap { Attachments.decode($0, pixels: pixels) }
             Task { @MainActor in
-                guard self.decoding == key else { return }  // another image was picked meanwhile
+                // A repair can start another decode with the very same name and size.
+                guard self.decoding?.request == request else { return }
                 self.decoding = nil
-                self.preview = (key, cg.map { .image(NSImage(cgImage: $0, size: .zero)) } ?? .unreadable)
+                self.preview = (name, pixels, cg.map { .image(NSImage(cgImage: $0, size: .zero)) } ?? .unreadable)
                 ready()
             }
         }
@@ -110,10 +127,16 @@ final class Attachments {
 
     // MARK: cleaning up
 
-    /// Removes the files no kept clip uses, and encrypts PNGs saved before encryption.
-    func removeUnused(keeping clips: [Clip]) {
-        let images = Set(clips.lazy.filter { $0.kind == .image }.map(\.imageName))
-        let rich = Set(clips.lazy.filter { $0.kind == .text }.map { "t" + Attachments.hash(Data($0.text.utf8)) })
+    /// Undo and recovery can require keeping encrypted originals, but never plaintext copies.
+    func removeUnused(keeping clips: [Clip], undoable: [Clip] = [], tidy: Bool = true) {
+        var images = Set(clips.lazy.filter { $0.kind == .image }.map(\.imageName))
+        let copies = (try? FileManager.default.contentsOfDirectory(atPath: tempDirectory.path)) ?? []
+        for name in copies where name.hasSuffix(".png") && !images.contains(name) { removeTempCopy(ofImage: name) }
+        if let quickLookCopy, !images.contains(quickLookCopy.lastPathComponent) { endQuickLook() }
+        guard tidy else { return }
+        images.formUnion(undoable.lazy.filter { $0.kind == .image }.map(\.imageName))
+        let texts = [clips, undoable].joined().lazy.filter { $0.kind == .text }
+        let rich = Set(texts.map { "t" + Attachments.hash(Data($0.text.utf8)) })
         let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
         for name in names {
             let url = dir.appendingPathComponent(name)
@@ -125,7 +148,7 @@ final class Attachments {
                     if let head, head != Data("PLS1".utf8), let d = try? Data(contentsOf: url) { _ = store.writeFile(d, to: url) }
                     continue
                 }
-                thumbnails[name] = nil
+                invalidateImage(name)
             } else if !(name.hasPrefix("t") && (ext == "rtf" || ext == "html")) || rich.contains(url.deletingPathExtension().lastPathComponent) {
                 continue
             }
@@ -135,14 +158,40 @@ final class Attachments {
 
     // MARK: Quick Look and other apps
 
-    /// Other apps need a plain file: a decrypted copy in a private temporary folder, removed when
-    /// Plasma quits or next starts.
-    func plainCopy(ofImage name: String) -> URL? {
+    /// Quick Look releases its copy when the panel closes. An external app can still be
+    /// using the same image, so it gets a separate file until expiry, delete, clear or quit.
+    func plainCopy(ofImage name: String, forQuickLook: Bool = false) -> URL? {
+        let file = (name as NSString).lastPathComponent
+        guard file.hasSuffix(".png") else { return nil }
+        let tmp = forQuickLook ? tempDirectory.appendingPathComponent("QuickLook") : tempDirectory
+        let url = tmp.appendingPathComponent(file)
+        if forQuickLook {
+            if quickLookCopy == url, FileManager.default.fileExists(atPath: url.path) { return url }
+            endQuickLook()
+        }
         guard let png = png(named: name) else { return nil }
-        let tmp = Attachments.tempDir
-        try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let url = tmp.appendingPathComponent((name as NSString).lastPathComponent)
-        return (try? png.write(to: url, options: .atomic)) != nil ? url : nil
+        do {
+            try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try png.write(to: url, options: .atomic)
+            if forQuickLook { quickLookCopy = url }
+            return url
+        } catch { return nil }
+    }
+
+    func endQuickLook() {
+        if let quickLookCopy { try? FileManager.default.removeItem(at: quickLookCopy) }
+        quickLookCopy = nil
+    }
+
+    func removeTempCopy(ofImage name: String) {
+        guard name.hasSuffix(".png"), (name as NSString).lastPathComponent == name else { return }
+        if quickLookCopy?.lastPathComponent == name { endQuickLook() }
+        try? FileManager.default.removeItem(at: tempDirectory.appendingPathComponent(name))
+    }
+
+    func removeTempCopies() {
+        quickLookCopy = nil
+        try? FileManager.default.removeItem(at: tempDirectory)
     }
 
     nonisolated static var tempDir: URL { FileManager.default.temporaryDirectory.appendingPathComponent("Plasma") }

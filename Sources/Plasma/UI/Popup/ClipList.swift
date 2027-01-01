@@ -27,7 +27,8 @@ extension PopupController {
         relist(from: old)
         let searching = !field.stringValue.isEmpty
         let n = total.formatted()
-        count.stringValue = searching ? "\(n) found" : "\(n) clip\(total == 1 ? "" : "s")"
+        count.stringValue = rows.count < total ? "\(rows.count.formatted()) of \(n)"
+            : searching ? "\(n) found" : "\(n) clip\(total == 1 ? "" : "s")"
         empty.isHidden = hasAny
         noMatch.isHidden = !hasAny || !rows.isEmpty
         if !noMatch.isHidden { noMatch.attributedStringValue = nothingMatches(field.stringValue) }
@@ -90,14 +91,13 @@ extension PopupController {
     static func grouped(_ rows: [Row]) -> [ListItem] {
         let cal = Calendar.current
         let today = UInt64(cal.startOfDay(for: Date()).timeIntervalSince1970)
-        let yesterday = today - 86_400
-        let week = UInt64(Date().timeIntervalSince1970) - 7 * 86_400
+        let days = ClipDays(today: today, calendar: cal)
         var items: [ListItem] = []
         var last = ""
         for (i, r) in rows.enumerated() {
             let at = r.clip.at
-            let section = r.clip.pinned ? "Pinned" : at == 0 ? "Earlier" : at >= today ? "Today"
-                : at >= yesterday ? "Yesterday" : at > week ? "This Week" : "Earlier"
+            let section = r.clip.pinned ? "Pinned" : at == 0 ? "Earlier" : at >= days.today ? "Today"
+                : at >= days.yesterday ? "Yesterday" : at >= days.week ? "This Week" : "Earlier"
             if section != last {
                 items.append(.header(section))
                 last = section
@@ -110,8 +110,9 @@ extension PopupController {
     func select(line: Int) {
         guard line >= 0 else { return }
         table.selectRowIndexes([line], byExtendingSelection: false)
-        // Keep the section header above the first clip in view too.
-        table.scrollRowToVisible(line > 0 && row(at: line - 1) == nil ? line - 1 : line)
+        // Keep the section header above the first clip in view too, and the clip itself.
+        if line > 0 && row(at: line - 1) == nil { table.scrollRowToVisible(line - 1) }
+        table.scrollRowToVisible(line)
     }
 
     /// Moves the selection `by` clips, skipping headers.
@@ -194,7 +195,6 @@ extension PopupController: NSTableViewDataSource, NSTableViewDelegate {
     func tableViewSelectionDidChange(_ n: Notification) {
         // Any other change (a click, ↑↓, a search) starts the next ⇧↑/⇧↓ from the selected row.
         if !extendingSelection { selectionAnchor = -1; selectionLead = -1 }
-        if table.numberOfSelectedRows > 1 { return showMany() }
         showPreview()
     }
 }
@@ -262,7 +262,7 @@ final class ClipCell: NSTableCellView {
         let f = row.flags, clip = row.clip
         let label = Presentation.label(Presentation.title(clip, f))
         var image: NSImage?
-        if f.contains(.color), let c = Style.color(from: label) {
+        if f.contains(.color), let c = Style.color(from: clip.text) {
             image = Style.swatch(c, NSSize(width: 22, height: 22), radius: 6)
         } else if f.contains(.image) {
             image = attachments?.thumbnail(named: clip.imageName)

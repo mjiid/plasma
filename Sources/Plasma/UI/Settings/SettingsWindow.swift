@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 protocol SettingsDelegate: AnyObject {
-    var shortcut: Shortcut { get }
+    var shortcut: Shortcut? { get }
     /// False if another app has that shortcut.
     func settingsSetShortcut(_ s: Shortcut) -> Bool
     /// False if the change was cancelled (it would delete clips).
@@ -78,10 +78,14 @@ final class SettingsWindow: NSObject {
     // MARK: sections
 
     private func generalRows() -> [NSView] {
-        let shortcut = delegate?.shortcut ?? .standard
-        var controls: [NSView] = [KeyChip(recording ? "Type a shortcut…" : shortcut.label, accent: recording, self, #selector(recordShortcut))]
-        if shortcut != .standard, !recording { controls.insert(Self.textButton("Reset", .secondaryLabelColor, self, #selector(resetShortcut)), at: 0) }
-        let note = recording ? "Use ⌘, ⌥ or ⌃ with a key. esc cancels." : shortcutNote.isEmpty ? "Opens Plasma over any app." : shortcutNote
+        let shortcut = delegate?.shortcut
+        let label = recording ? "Type a shortcut…" : shortcut?.label ?? "Set shortcut…"
+        var controls: [NSView] = [KeyChip(label, accent: recording, self, #selector(recordShortcut))]
+        if let shortcut, shortcut != .standard, !recording {
+            controls.insert(Self.textButton("Reset", .secondaryLabelColor, self, #selector(resetShortcut)), at: 0)
+        }
+        let status = shortcut == nil ? "Shortcut unavailable. Choose another." : "Opens Plasma over any app."
+        let note = recording ? "Use ⌘, ⌥ or ⌃ with a key. esc cancels." : shortcutNote.isEmpty ? status : shortcutNote
 
         let login = NSSwitch()
         login.controlSize = .small
@@ -102,7 +106,7 @@ final class SettingsWindow: NSObject {
 
     private func privacyRows() -> [NSView] {
         var rows: [NSView] = [
-            SettingRow(title: "Ignored apps", detail: "Copies made in these apps, and copies password managers mark as private, are never saved.",
+            SettingRow(title: "Ignored apps", detail: "Skip copies while these apps are in front. Background copies can still be saved. Private clipboard markers are always respected.",
                 controls: [Self.textButton("Add App…", Style.violet, self, #selector(addApp))]),
         ]
         for (i, path) in Preferences.ignoredApps.enumerated() {
@@ -290,9 +294,7 @@ final class SettingsWindow: NSObject {
     }
 
     @objc private func resetShortcut() {
-        _ = delegate?.settingsSetShortcut(.standard)
-        Preferences.shortcut = nil
-        shortcutNote = ""
+        shortcutNote = delegate?.settingsSetShortcut(.standard) == true ? "" : "⇧⌘V is taken. Your shortcut is unchanged."
         refreshSoon()
     }
 
@@ -322,7 +324,7 @@ final class SettingsWindow: NSObject {
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         panel.allowedContentTypes = [.applicationBundle]
         panel.allowsMultipleSelection = true
-        panel.message = "Copies made in these apps won't be saved."
+        panel.message = "Skip copies while these apps are in front."
         guard panel.runModal() == .OK else { return }
         var list = Preferences.ignoredApps
         for u in panel.urls where !list.contains(u.path) { list.append(u.path) }

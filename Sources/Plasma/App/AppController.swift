@@ -31,35 +31,33 @@ final class AppController {
     private lazy var popup = PopupController(attachments: attachments)
     private lazy var statusItem = StatusItem(delegate: self, attachments: attachments)
     private lazy var settings = SettingsWindow(delegate: self)
-    private lazy var hotKey = HotKey { [weak self] in self?.popup.toggle() }
+    private lazy var hotKey = HotKey(onPress: { [weak self] in self?.popup.toggle() })
     private var monitor: ClipboardMonitor?
-    /// The app in front until the last switch: a copy found at a switch came from it.
-    private var leftApp: String?
-    /// The app being switched to, while a switch checks for a copy.
-    private var enteringApp: String?
-    private var lastFront = Paster.frontAppPath
     private var sweeper: Timer?
 
     init(history: History, store: HistoryStore?, encryptionNote: String) {
         self.history = history
         self.store = store
-        self.attachments = store.map(Attachments.init)
+        self.attachments = store.map { Attachments(store: $0) }
         self.tidy = store.map { !$0.hasAside } ?? false
         self.encryptionNote = encryptionNote
     }
 
     func start() {
+        // Versions before 1.0.1 hid copies that looked like passwords: say once, before anything
+        // shows or is saved, that they now don't. ("Don't save them" may have left no history.)
+        if store != nil, !Preferences.toldPasswordsShow {
+            if history.nextId > 1 || Preferences.hadPasswordSetting { tellPasswordsShow() }
+            Preferences.toldPasswordsShow = true
+        }
         popup.delegate = self
-        let shortcut = Preferences.shortcut.flatMap { hotKey.set($0) ? $0 : nil } ?? (hotKey.set(.standard) ? .standard : hotKey.shortcut)
-        shortcutChanged(shortcut)
-        _ = statusItem
+        hotKey.start(preferred: Preferences.shortcut)
+        shortcutChanged()
         SingleInstance.onSecondLaunch { [weak self] in if self?.popup.isOpen == false { self?.popup.show() } }
-        monitor = ClipboardMonitor { [weak self] in self?.clipboardChanged() ?? true }
-        // The timer can see a copy up to a second late, after you've switched apps: checking at each
-        // switch credits it to the app it came from, so an ignored app's copies stay out.
-        NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
-        ) { [weak self] _ in MainActor.assumeIsolated { self?.appSwitched() } }
+        monitor = ClipboardMonitor { [weak self] count, source in
+            self?.clipboardChanged(count, app: source) ?? true
+        }
+        monitor?.start()
         // "Keep history": clips past the chosen age go about once an hour.
         sweeper = Timer.scheduledTimer(withTimeInterval: 3_600, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.prune() }
@@ -69,11 +67,6 @@ final class AppController {
         for c in history.clips.lazy.filter({ $0.kind == .image && !$0.imageRead }).prefix(Self.backfillOCR) { readText(in: c) }
         prune()
         Style.prewarm(apps: history.apps)
-        // Versions before 1.0.1 hid copies that looked like passwords: say once that they now show.
-        if store != nil, !Preferences.toldPasswordsShow {
-            Preferences.toldPasswordsShow = true
-            if history.nextId > 1 { DispatchQueue.main.async { [weak self] in self?.tellPasswordsShow() } }
-        }
         // First run: open once so people see what they just installed.
         if history.nextId == 1 { popup.show() } else {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.popup.prewarm() }
@@ -113,31 +106,16 @@ final class AppController {
 
     // MARK: copies
 
-    private func appSwitched() {
-        let front = Paster.frontAppPath
-        guard !front.isEmpty, front != lastFront else { return }  // Plasma itself, or no change
-        leftApp = lastFront
-        enteringApp = front
-        monitor?.check()
-        leftApp = nil
-        enteringApp = nil
-        lastFront = front
-    }
-
     /// False when an image couldn't be saved, so the monitor tries the copy again.
-    private func clipboardChanged() -> Bool {
-        let copy = Pasteboard.changeCount
+    private func clipboardChanged(_ copy: Int, app: String) -> Bool {
         guard !Pasteboard.isPrivate else { return true }
         let now = Self.now
-        // The app in front as the switch notifications tell it, so a check that runs before the
-        // notification of a switch away still credits the app the copy was made in. During a
-        // switch the copy may be from either app, so either one being ignored leaves it out.
-        let app = leftApp ?? lastFront
-        guard !Preferences.isIgnored(app), !(enteringApp.map(Preferences.isIgnored) ?? false) else { return true }
         // Files first (Finder also puts their names as text), then text, then an image (Office
         // apps put a picture of the text alongside it).
         var kind = Clip.Kind.files
-        var text = Pasteboard.readFiles()
+        let files = Pasteboard.readFiles()
+        var text = Pasteboard.fileList(files)
+        guard files.isEmpty || text != nil else { return true } // Never fall back to the text of an ambiguous file list.
         if text == nil { kind = .text; text = Pasteboard.readText() }
         let image = text == nil ? Pasteboard.readImage() : nil
         let rich = kind == .text ? Pasteboard.readRich() : nil
@@ -148,13 +126,11 @@ final class AppController {
             text = attachments?.saveImage(image)
             if text == nil { return attachments == nil }  // not saved: try again, unless nothing is saved
         }
-        guard var t = text else { return true }
-        // The same image again: keep the text already read from it.
-        if kind == .image, let old = history.image(named: Clip.pngName(t)) { t = old.text }
+        guard let text else { return true }
         // Formatting follows the latest copy, even of text already there.
-        if kind == .text { attachments?.keepRich(rich, for: t) }
+        if kind == .text { attachments?.keepRich(rich, for: text) }
         let version = history.version
-        perform(.add(id: history.nextId, text: t, app: app, at: now, kind: kind))
+        perform(.add(id: history.nextId, text: text, app: app, at: now, kind: kind))
         guard history.version != version, let added = history.clips.first else { return true }
         if kind == .image { readText(in: added) }
         refresh(keep: popup.selectedId)
@@ -213,20 +189,19 @@ final class AppController {
         let gone = history.expired(before: Self.now - days * 86_400)
         guard !gone.isEmpty else { return }
         // Files go only once the change is saved: else the history on disk still needs them.
-        guard delete(gone) else { return refresh() }
+        guard delete(gone) else { return refresh(keep: popup.selectedId) }
         cleanUpFiles()
-        refresh()
+        refresh(keep: popup.selectedId)
     }
 
     /// Removes images and formatting no clip uses, keeping those of deletes ⌘Z can bring back.
     private func cleanUpFiles() {
-        guard tidy else { return }
-        attachments?.removeUnused(keeping: history.clips + deleted.map(\.clip))
+        attachments?.removeUnused(keeping: history.clips, undoable: deleted.map(\.clip), tidy: tidy)
     }
 
-    private func shortcutChanged(_ s: Shortcut) {
-        popup.shortcutLabel = s.label
-        statusItem.shortcutLabel = s.label
+    private func shortcutChanged() {
+        popup.shortcutLabel = shortcut?.label ?? ""
+        statusItem.shortcutLabel = popup.shortcutLabel
     }
 
     private func confirmClear() {
@@ -239,7 +214,7 @@ final class AppController {
         guard a.runModal() == .alertFirstButtonReturn else { return }
         guard perform(.clear(before: history.nextId)) else { return refresh() }
         deleted.removeAll()  // what was deleted before can't come back with ⌘Z either
-        Attachments.removeTempFiles()
+        attachments?.removeTempCopies()
         cleanUpFiles()
         refresh()
     }
@@ -247,7 +222,7 @@ final class AppController {
     private func tellPasswordsShow() {
         let a = NSAlert()
         a.messageText = "Plasma no longer hides passwords"
-        a.informativeText = "Earlier versions hid copies that looked like passwords. Every clip now shows as copied, including ones saved before: delete any you don't want with ⌘⌫, or clear your history. Copies from ignored apps, and copies password managers mark as private, are still never saved."
+        a.informativeText = "Earlier password settings no longer apply: passwords are saved and shown like any clip, including ones saved before, and pasting no longer clears them. Delete any you don't want with ⌘⌫, or clear your history.\n\nCopies marked private, and copies made while an ignored app is in front, are still never saved."
         a.addButton(withTitle: "OK")
         a.addButton(withTitle: "Clear History…")
         NSApp.activate(ignoringOtherApps: true)
@@ -287,16 +262,22 @@ extension AppController: PopupDelegate {
         // The selection moves to the row after, or before it at the end.
         let next = k + 1 < results.count ? results[k + 1] : k > 0 ? results[k - 1] : nil
         let keep = next.map { history.clips[$0].id }
-        deleted.append((history.clips[pos], pos))
+        let clip = history.clips[pos]
+        deleted.append((clip, pos))
         if deleted.count > Self.undoDepth { deleted.removeFirst() }
-        if delete([id]) { say("Deleted — undo ⌘Z") }
+        if delete([id]) {
+            if clip.kind == .image { attachments?.removeTempCopy(ofImage: clip.imageName) }
+            say("Deleted — undo ⌘Z")
+        }
         refresh(keep: keep)
     }
 
     func popupUndoDelete() -> Bool {
         guard let last = deleted.popLast() else { return false }
-        if perform(.restore(clip: last.clip, pos: last.pos)) { say("Restored") }
-        refresh(keep: last.clip.id)
+        let saved = perform(.restore(clip: last.clip, pos: last.pos))
+        let restored = history.find(last.clip.id) != nil
+        if saved { say(restored ? "Restored" : "Already copied again") }
+        refresh(keep: restored ? last.clip.id : popup.selectedId)
         return true
     }
 
@@ -330,12 +311,12 @@ extension AppController: StatusItemDelegate {
 // MARK: - Settings
 
 extension AppController: SettingsDelegate {
-    var shortcut: Shortcut { hotKey.shortcut }
+    var shortcut: Shortcut? { hotKey.shortcut }
 
     func settingsSetShortcut(_ s: Shortcut) -> Bool {
         guard hotKey.set(s) else { return false }
-        Preferences.shortcut = s
-        shortcutChanged(s)
+        Preferences.shortcut = s == .standard ? nil : s
+        shortcutChanged()
         return true
     }
 

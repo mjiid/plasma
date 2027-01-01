@@ -27,11 +27,24 @@ enum Pasteboard {
         return s
     }
 
-    /// The copied files' paths, one per line.
-    static func readFiles() -> String? {
+    static func readFiles() -> [String] {
         let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
-        let paths = urls.map(\.path).filter { !$0.isEmpty }
-        return paths.isEmpty ? nil : paths.joined(separator: "\n")
+        return urls.map(\.path)
+    }
+
+    /// History stores one absolute path per line. Reject a whole selection that cannot
+    /// round-trip so a prefix of a filename can never be treated as a separate file.
+    private static func validPaths(_ paths: [String]) -> Bool {
+        !paths.isEmpty && paths.allSatisfy { $0.hasPrefix("/") && !$0.utf8.contains(10) && !$0.utf8.contains(13) }
+    }
+
+    static func fileList(_ paths: [String]) -> String? {
+        validPaths(paths) ? paths.joined(separator: "\n") : nil
+    }
+
+    static func filePaths(in text: String) -> [String] {
+        let paths = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        return validPaths(paths) ? paths : []
     }
 
     struct Image { let png: Data; let width: Int; let height: Int }
@@ -74,7 +87,7 @@ enum Pasteboard {
 
     /// The files in `paths` (one per line); false, changing nothing, if any has moved.
     static func write(files paths: String) -> Bool {
-        let list = paths.split(separator: "\n").map(String.init)
+        let list = filePaths(in: paths)
         guard !list.isEmpty, list.allSatisfy({ FileManager.default.fileExists(atPath: $0) }) else { return false }
         let urls = list.map { URL(fileURLWithPath: $0) as NSURL }
         board.clearContents()

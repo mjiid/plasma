@@ -30,6 +30,9 @@ enum Preferences {
         set { defaults.set(newValue, forKey: "toldPasswordsShow") }
     }
 
+    /// Whether a password setting of 1.0.0 was ever changed.
+    static var hadPasswordSetting: Bool { defaults.object(forKey: "secretsMode") != nil }
+
     /// Apps whose copies are never saved; Keychain Access and Passwords to begin with.
     static var ignoredApps: [String] {
         get {

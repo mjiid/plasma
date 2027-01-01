@@ -40,7 +40,8 @@ Plasma keeps text (up to 1 MB per clip, with its formatting), images (up to 50 M
 ## Privacy
 
 - History and images are encrypted on disk (AES-256), with a key file only your account can read.
-- Copies that password managers mark as private are never saved, and neither are copies from apps you ignore (Keychain Access and Passwords by default).
+- Plasma skips copies marked as private, transient or automatically generated.
+- It also skips copies when an ignored app is in front or involved in an app switch. Keychain Access and Passwords are ignored by default. Plasma infers the source from the foreground app, so an unmarked copy made in the background can still be saved.
 - Anything else is saved as you copied it, passwords included: delete a clip with ⌘⌫.
 - Settings can delete clips older than a day, a week, a month, 3 months or a year. Pinned clips are always kept.
 
