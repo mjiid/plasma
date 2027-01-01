@@ -61,8 +61,9 @@ public enum Transform: CaseIterable, Sendable {
         if !link && !json { picks.append(.urlEncode) }
         if t.utf8.count >= 8 && t.range(of: "^[A-Za-z0-9+/_=-]+$", options: .regularExpression) != nil { picks.append(.base64Decode) }
         if !link && t.utf8.count < 2_000 { picks.append(.base64Encode) }
+        // Applied to `s` itself, as pasting does; `t` only tells what fits.
         return picks.compactMap { tr in
-            guard let after = tr.apply(t), !after.isEmpty, after != t else { return nil }
+            guard let after = tr.apply(s), !after.isEmpty, after != s else { return nil }
             return (tr, after)
         }
     }

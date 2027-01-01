@@ -21,4 +21,10 @@ import Testing
         let link = Transform.offered(for: "https://x.com/?utm_source=a", isLink: true).map(\.0)
         #expect(!link.contains(.upper) && !link.contains(.base64Encode))
     }
+
+    @Test func offeredResultsAreWhatPastingGives() {
+        let offered = Transform.offered(for: "hi\n", isLink: false)
+        #expect(offered.first { $0.0 == .base64Encode }?.1 == Transform.base64Encode.apply("hi\n"))
+        #expect(Transform.offered(for: "  hi  ", isLink: false).contains { $0.0 == .trim })
+    }
 }

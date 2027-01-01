@@ -14,7 +14,7 @@ enum TransformMenu {
     /// The menu for `row`, or nil when nothing fits it (images, files, or nothing would change).
     static func menu(for row: Row, onPick: @escaping (Transform) -> Void) -> NSMenu? {
         guard row.clip.kind == .text else { return nil }
-        let offered = Transform.offered(for: Presentation.preview(row.clip), isLink: row.flags.contains(.link))
+        let offered = Transform.offered(for: row.clip.text, isLink: row.flags.contains(.link))
         guard !offered.isEmpty else { return nil }
         let target = Target(offered.map(\.0), onPick)
         let m = NSMenu(title: "Paste as")
