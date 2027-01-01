@@ -4,9 +4,22 @@ import AppKit
 import PlasmaCore
 
 let dir = HistoryStore.defaultDir()
-guard SingleInstance.claim(in: dir) else {
-    FileHandle.standardError.write(Data("Plasma is already running, so it opened there. Press ⇧⌘V anytime.\n".utf8))
-    exit(0)
+let historyLock: FileHandle
+do {
+    guard let lock = try SingleInstance.claim(in: dir) else {
+        SingleInstance.showRunningInstance()
+        exit(0)
+    }
+    historyLock = lock
+} catch {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    let alert = NSAlert()
+    alert.messageText = "Plasma couldn't lock its history"
+    alert.informativeText = "\(error.localizedDescription) Check access to \(dir.path) and reopen Plasma. Your history is untouched."
+    app.activate(ignoringOtherApps: true)
+    alert.runModal()
+    exit(EXIT_FAILURE)
 }
 
 /// Opens the history key and the history. Without the key the history can't be read, and saving
@@ -63,5 +76,5 @@ MainActor.assumeIsolated {
     // Nothing drains autoreleased objects before the run loop starts: without a pool, every
     // temporary buffer from loading the history would stay for the life of the app.
     let controller = autoreleasepool { launch() }
-    withExtendedLifetime(controller) { app.run() }
+    withExtendedLifetime((controller, historyLock)) { app.run() }
 }
