@@ -13,5 +13,6 @@ let package = Package(
         // Measures search and load speed on large generated histories.
         .executableTarget(name: "PlasmaBench", dependencies: ["PlasmaCore"]),
         .testTarget(name: "PlasmaCoreTests", dependencies: ["PlasmaCore"]),
+        .testTarget(name: "PlasmaTests", dependencies: ["Plasma", "PlasmaCore"]),
     ]
 )
