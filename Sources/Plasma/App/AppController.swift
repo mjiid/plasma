@@ -69,6 +69,11 @@ final class AppController {
         for c in history.clips.lazy.filter({ $0.kind == .image && !$0.imageRead }).prefix(Self.backfillOCR) { readText(in: c) }
         prune()
         Style.prewarm(apps: history.apps)
+        // Versions before 1.0.1 hid copies that looked like passwords: say once that they now show.
+        if store != nil, !Preferences.toldPasswordsShow {
+            Preferences.toldPasswordsShow = true
+            if history.nextId > 1 { DispatchQueue.main.async { [weak self] in self?.tellPasswordsShow() } }
+        }
         // First run: open once so people see what they just installed.
         if history.nextId == 1 { popup.show() } else {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.popup.prewarm() }
@@ -237,6 +242,16 @@ final class AppController {
         Attachments.removeTempFiles()
         cleanUpFiles()
         refresh()
+    }
+
+    private func tellPasswordsShow() {
+        let a = NSAlert()
+        a.messageText = "Plasma no longer hides passwords"
+        a.informativeText = "Earlier versions hid copies that looked like passwords. Every clip now shows as copied, including ones saved before: delete any you don't want with ⌘⌫, or clear your history. Copies from ignored apps, and copies password managers mark as private, are still never saved."
+        a.addButton(withTitle: "OK")
+        a.addButton(withTitle: "Clear History…")
+        NSApp.activate(ignoringOtherApps: true)
+        if a.runModal() == .alertSecondButtonReturn { confirmClear() }
     }
 
     private static var now: UInt64 { UInt64(Date().timeIntervalSince1970) }

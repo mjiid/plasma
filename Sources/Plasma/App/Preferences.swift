@@ -24,6 +24,12 @@ enum Preferences {
         set { defaults.set(newValue, forKey: "keepDays") }
     }
 
+    /// Whether the once-only note that passwords are no longer hidden was shown.
+    static var toldPasswordsShow: Bool {
+        get { defaults.bool(forKey: "toldPasswordsShow") }
+        set { defaults.set(newValue, forKey: "toldPasswordsShow") }
+    }
+
     /// Apps whose copies are never saved; Keychain Access and Passwords to begin with.
     static var ignoredApps: [String] {
         get {
