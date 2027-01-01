@@ -8,8 +8,15 @@ import PlasmaCore
 final class Attachments {
     private let store: HistoryStore
     private var thumbnails: [String: NSImage] = [:]
-    /// The last preview made: typing redraws the same selected image often.
-    private var preview: (key: String, image: NSImage?)?
+    /// The last preview made (typing redraws the same selected image often), and the one being made.
+    private var preview: (key: String, value: Preview)?
+    private var decoding: String?
+    private let decoder = DispatchQueue(label: "plasma.preview", qos: .userInitiated)
+
+    enum Preview {
+        case loading, unreadable
+        case image(NSImage)
+    }
 
     init(store: HistoryStore) { self.store = store }
 
@@ -39,28 +46,39 @@ final class Attachments {
         (try? FileManager.default.attributesOfItem(atPath: url(ofImage: name).path)[.size] as? Int) ?? 0
     }
 
-    /// A decoded copy at most `pixels` on its longest side; ImageIO never decodes the full image.
-    func image(named name: String, pixels: CGFloat) -> NSImage? {
+    /// The image at most `pixels` on its longest side, for the preview. Decoded in the background:
+    /// `.loading` until then, and `ready` is called once it's done.
+    func preview(named name: String, pixels: CGFloat, ready: @escaping @MainActor () -> Void) -> Preview {
         let key = "\(name) \(pixels)"
-        if let preview, preview.key == key { return preview.image }
-        let image = decode(name, pixels: pixels)
-        preview = (key, image)
-        return image
+        if let preview, preview.key == key { return preview.value }
+        guard decoding != key else { return .loading }
+        decoding = key
+        let load = loader(forImage: name)
+        decoder.async {
+            let cg = load().flatMap { Attachments.decode($0, pixels: pixels) }
+            Task { @MainActor in
+                guard self.decoding == key else { return }  // another image was picked meanwhile
+                self.decoding = nil
+                self.preview = (key, cg.map { .image(NSImage(cgImage: $0, size: .zero)) } ?? .unreadable)
+                ready()
+            }
+        }
+        return .loading
     }
 
-    private func decode(_ name: String, pixels: CGFloat) -> NSImage? {
-        guard let png = png(named: name), let src = CGImageSourceCreateWithData(png as CFData, nil) else { return nil }
+    /// A decoded copy at most `pixels` on its longest side; ImageIO never decodes the full image.
+    nonisolated private static func decode(_ png: Data, pixels: CGFloat) -> CGImage? {
+        guard let src = CGImageSourceCreateWithData(png as CFData, nil) else { return nil }
         let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
                                         kCGImageSourceThumbnailMaxPixelSize: pixels,
                                         kCGImageSourceCreateThumbnailWithTransform: true]
-        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary) else { return nil }
-        return NSImage(cgImage: cg, size: .zero)
+        return CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary)
     }
 
     /// A row's icon for an image clip: a small thumbnail, made once.
     func thumbnail(named name: String) -> NSImage? {
         if let t = thumbnails[name] { return t }
-        let t = decode(name, pixels: 96)
+        let t = png(named: name).flatMap { Attachments.decode($0, pixels: 96) }.map { NSImage(cgImage: $0, size: .zero) }
         thumbnails[name] = t
         return t
     }

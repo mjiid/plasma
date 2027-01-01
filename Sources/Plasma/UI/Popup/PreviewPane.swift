@@ -47,12 +47,15 @@ extension PopupController {
         let a = NSMutableAttributedString()
         let height = previewScroll.contentSize.height - 20
         let name = clip.imageName
-        if let img = attachments?.image(named: name, pixels: 2 * max(width, height)) {
+        let image = attachments?.preview(named: name, pixels: 2 * max(width, height)) { [weak self] in self?.showPreview() }
+        if case let .image(img) = image {
             let k = min(1, width / img.size.width, height / img.size.height)
             let at = NSTextAttachment()
             at.image = img
             at.bounds = NSRect(x: 0, y: 0, width: (img.size.width * k).rounded(.down), height: (img.size.height * k).rounded(.down))
             a.append(NSAttributedString(attachment: at))
+        } else if case .loading = image {
+            // Drawn once decoded.
         } else {
             a.append("This image is no longer on disk.", Style.attrs(.systemFont(ofSize: 14), .secondaryLabelColor, spacing: 4))
         }
