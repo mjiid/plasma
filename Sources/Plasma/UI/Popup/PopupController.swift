@@ -72,6 +72,8 @@ final class PopupController: NSObject {
     var quickLookItems: [URL] = []
 
     private(set) var isOpen = false
+    /// A message said while closed, shown at the next open.
+    private var held: String?
     private var hiddenAt: CFAbsoluteTime = 0
 
     init(attachments: Attachments?) {
@@ -100,6 +102,7 @@ final class PopupController: NSObject {
         field.stringValue = ""
         isOpen = true
         delegate?.popupOpened()
+        if let h = held { held = nil; say(h) }
         panel.setFrameOrigin(NSPoint(x: at.x, y: at.y - 8))
         panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
@@ -166,6 +169,7 @@ final class PopupController: NSObject {
 
     /// A short message in the footer, gone after five seconds.
     func say(_ text: String) {
+        guard isOpen else { held = text; return }
         // "Allow auto-paste" steps aside meanwhile, so the message isn't cut off.
         notice.stringValue = text
         allow.isHidden = true

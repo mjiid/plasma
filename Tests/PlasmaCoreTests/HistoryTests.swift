@@ -9,6 +9,25 @@ import Testing
         #expect(h.clips.map(\.text) == ["one", "three", "two"])
     }
 
+    @Test func undoAfterCopyingAgainKeepsOneClip() {
+        var h = History()
+        h.add("x")
+        let gone = h.clips[0]
+        h.delete(gone.id)
+        h.add("x")
+        h.restore(gone, at: 0)
+        #expect(h.clips.map(\.text) == ["x"])
+    }
+
+    @Test func aClearSparesLaterClips() {
+        var h = History()
+        h.add("old")
+        let before = h.nextId
+        h.add("new")
+        h.clear(before: before)
+        #expect(h.clips.map(\.text) == ["new"])
+    }
+
     @Test func pinsSurviveRecopyAndClear() {
         var h = History()
         h.add("keep me")
@@ -23,7 +42,7 @@ import Testing
     @Test func replayRebuildsAndReplayingTwiceChangesNothing() {
         let ops: [Op] = [.add(id: 1, text: "a", app: "", at: 0, kind: .text), .add(id: 2, text: "b", app: "", at: 0, kind: .text),
                          .pin(id: 1, on: true), .add(id: 3, text: "c", app: "", at: 0, kind: .text), .delete(id: 2),
-                         .add(id: 4, text: "d", app: "", at: 0, kind: .text), .clear]
+                         .add(id: 4, text: "d", app: "", at: 0, kind: .text), .clear(before: 5)]
         var h = History()
         ops.forEach { h.apply($0) }
         #expect(h.clips.count == 1 && h.clips[0].text == "a" && h.clips[0].pinned && h.nextId == 5)

@@ -40,39 +40,51 @@ public final class HistoryStore {
     public func load() -> Loaded {
         var intact = true
         var history = History()
-        if FileManager.default.fileExists(atPath: snapshotURL.path) {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: snapshotURL.path) {
             if let text = try? String(contentsOf: snapshotURL, encoding: .utf8),
-               let plain = sealer.open(text: text), let h = HistoryCoding.decode(Data(plain.utf8)) {
+               let plain = sealer.open(text: text), let (h, complete) = HistoryCoding.decodeChecked(Data(plain.utf8)) {
                 history = h
+                // Some clips were skipped: the original is copied aside, which also keeps their images.
+                if !complete {
+                    intact = false
+                    if !keepAside(snapshotURL) { return Loaded(history: history, intact: false, safeToSave: false) }
+                }
             } else {
                 intact = false
                 if !keepAside(snapshotURL) { return Loaded(history: history, intact: false, safeToSave: false) }
             }
         }
-        guard let data = try? Data(contentsOf: logURL) else { return Loaded(history: history, intact: intact) }
-        guard let text = String(data: data, encoding: .utf8) else {
+        guard fm.fileExists(atPath: logURL.path) else { return Loaded(history: history, intact: intact) }
+        guard let data = try? Data(contentsOf: logURL), let text = String(data: data, encoding: .utf8) else {
             return Loaded(history: history, intact: false, safeToSave: keepAside(logURL))
         }
         let lines = text.split(separator: "\n")
+        // Only a crash mid-append tears a line, and then it's the last one, without its newline.
+        let tornLast = !text.isEmpty && !text.hasSuffix("\n")
         var ops: [Op] = [], keptAside = false
         for (i, line) in lines.enumerated() {
             if let plain = sealer.open(text: String(line)), let op = HistoryCoding.decodeOp(Data(plain.utf8)) {
                 ops.append(op)
-            } else if i + 1 < lines.count, !keptAside {
-                // A crash mid-append leaves at most a torn last line; anything else is kept aside,
-                // and the good lines after it are still replayed.
+            } else if !(tornLast && i + 1 == lines.count), !keptAside {
+                // Anything else is damage: the log is kept aside, and the good lines are still replayed.
                 if !keepAside(logURL) { return Loaded(history: history, intact: false, safeToSave: false) }
                 keptAside = true
                 intact = false
             }
         }
-        // A crash between writing history.json and emptying the log leaves a log the snapshot
-        // already includes. Its adds are then older than the snapshot's next id; replaying it
-        // would redo a clear and drop what was added after it.
-        if ops.contains(where: { if case let .add(id, _, _, _, _) = $0 { id < history.nextId } else { false } }) {
-            return Loaded(history: history, intact: intact)
+        // Older versions logged a copy even when it changed nothing (the same text as the newest
+        // clip), under the id the next copy then took. Whether a copy changes anything now can
+        // differ, so such an add is skipped: later changes keep pointing at the clips they meant.
+        var laterAdd: UInt64?, unchanged = Set<Int>()
+        for i in ops.indices.reversed() {
+            guard case let .add(id, _, _, _, _) = ops[i] else { continue }
+            if id == laterAdd { unchanged.insert(i) }
+            laterAdd = id
         }
-        for op in ops { history.apply(op) }
+        // A log the snapshot already includes (a crash between writing history.json and emptying
+        // the log) replays harmlessly: see `History.apply`.
+        for (i, op) in ops.enumerated() where !unchanged.contains(i) { history.apply(op) }
         return Loaded(history: history, intact: intact)
     }
 
@@ -86,19 +98,17 @@ public final class HistoryStore {
     /// Saves the whole history, replacing the file in one step so a crash can't leave half of
     /// it, then empties the log it now includes.
     public func save(_ h: History) throws {
+        // Until this succeeds every change saves in full: appending after a failed save would log
+        // changes without the ones it failed to save.
+        logged = HistoryStore.compactAt
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         guard let text = sealer.seal(text: String(decoding: HistoryCoding.encode(h), as: UTF8.self)) else {
             throw CocoaError(.fileWriteUnknown)
         }
         try Data(text.utf8).write(to: snapshotURL, options: .atomic)
-        do {
-            try Data().write(to: logURL, options: .atomic)
-        } catch {
-            // The log now repeats what history.json holds, and a launch would skip it whole, newer
-            // lines too: so append nothing to it, and save in full until it can be emptied.
-            logged = HistoryStore.compactAt
-            throw error
-        }
+        // If this fails the log repeats what history.json holds: harmless to replay, but nothing is
+        // appended to it until it's emptied.
+        try Data().write(to: logURL, options: .atomic)
         logged = 0
     }
 

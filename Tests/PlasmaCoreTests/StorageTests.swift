@@ -81,7 +81,7 @@ import Testing
         h.setPinned(h.clips[1].id, true)
         #expect(HistoryCoding.decode(HistoryCoding.encode(h)) == h)
         let ops: [Op] = [.add(id: 1, text: "a", app: "x", at: 2, kind: .image), .pin(id: 1, on: true), .delete(id: 1),
-                         .restore(clip: Clip(id: 1, text: "a"), pos: 0), .clear, .retext(id: 1, text: "b")]
+                         .restore(clip: Clip(id: 1, text: "a"), pos: 0), .clear(before: 7), .retext(id: 1, text: "b")]
         for op in ops { #expect(HistoryCoding.decodeOp(HistoryCoding.encode(op)) == op) }
     }
 
@@ -91,7 +91,7 @@ import Testing
         let h = HistoryCoding.decode(Data(snapshot.utf8))
         #expect(h?.nextId == 14 && h?.clips.count == 2 && h?.clips[0].pinned == true && h?.clips[1].kind == .image)
         #expect(HistoryCoding.decodeOp(Data(#"{"Delete":{"id":15}}"#.utf8)) == .delete(id: 15))
-        #expect(HistoryCoding.decodeOp(Data(#""Clear""#.utf8)) == .clear)
+        #expect(HistoryCoding.decodeOp(Data(#""Clear""#.utf8)) == .clear(before: .max))
     }
 
     @Test func snapshotJSONMatchesFoundation() throws {
@@ -156,7 +156,7 @@ import Testing
         var h = History()
         h.add("before")
         try store.save(h)
-        let ops: [Op] = [.clear, .add(id: h.nextId, text: "after the clear", app: "", at: 0, kind: .text)]
+        let ops: [Op] = [.clear(before: h.nextId), .add(id: h.nextId, text: "after the clear", app: "", at: 0, kind: .text)]
         for op in ops {
             h.apply(op)
             try store.record(op, in: h)
@@ -165,6 +165,67 @@ import Testing
         try store.save(h)
         try log.write(to: store.logURL)
         #expect(store.load().history == h)
+    }
+
+    @Test func aStaleLogWithoutAddsKeepsLaterClips() throws {
+        // Pins and a clear fill the log; the add after them saves in full, then the process dies
+        // before the log is emptied. Replaying the old clear must not take the new clip.
+        let dir = try tempDir()
+        let store = HistoryStore(dir: dir, sealer: PlainSealer())
+        var h = History()
+        h.add("existing")
+        try store.save(h)
+        let ops: [Op] = [.pin(id: 1, on: true), .pin(id: 1, on: false), .clear(before: h.nextId)]
+        for op in ops { h.apply(op); try store.record(op, in: h) }
+        let log = try Data(contentsOf: store.logURL)
+        h.apply(.add(id: h.nextId, text: "new", app: "", at: 0, kind: .text))
+        try store.save(h)
+        try log.write(to: store.logURL)
+        #expect(store.load().history == h)
+    }
+
+    @Test func anOlderLogsUnchangedCopyDoesntShiftLaterIds() throws {
+        // Older versions logged the path copied right after its file, which they ignored, under
+        // the id the memo then took. The pin is the memo's.
+        let dir = try tempDir()
+        let store = HistoryStore(dir: dir, sealer: PlainSealer())
+        let ops: [Op] = [.add(id: 1, text: "/a", app: "", at: 0, kind: .files), .add(id: 2, text: "/a", app: "", at: 0, kind: .text),
+                         .add(id: 2, text: "memo", app: "", at: 0, kind: .text), .pin(id: 2, on: true)]
+        try ops.map { String(decoding: HistoryCoding.encode($0), as: UTF8.self) + "\n" }.joined().write(to: store.logURL, atomically: true, encoding: .utf8)
+        let h = store.load().history
+        #expect(h.clips.map(\.text) == ["memo", "/a"] && h.find(2)?.text == "memo" && h.find(2)?.pinned == true)
+    }
+
+    @Test func anUnreadableLogIsNotTreatedAsEmpty() throws {
+        let dir = try tempDir()
+        let store = HistoryStore(dir: dir, sealer: PlainSealer())
+        try "x\n".write(to: store.logURL, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: store.logURL.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: store.logURL.path) }
+        let loaded = store.load()
+        #expect(!loaded.intact && !loaded.safeToSave)
+    }
+
+    @Test func aDamagedLastLineThatWasCompleteIsKeptAside() throws {
+        let dir = try tempDir()
+        let store = HistoryStore(dir: dir, sealer: PlainSealer())
+        let good = [Op.add(id: 1, text: "one", app: "", at: 0, kind: .text)].map { String(decoding: HistoryCoding.encode($0), as: UTF8.self) }[0]
+        try (good + "\ngarbage\n").write(to: store.logURL, atomically: true, encoding: .utf8)
+        #expect(!store.load().intact && store.hasAside)
+        // Without its newline it's a torn append: dropped quietly.
+        let other = try tempDir()
+        let s2 = HistoryStore(dir: other, sealer: PlainSealer())
+        try (good + "\ngarb").write(to: s2.logURL, atomically: true, encoding: .utf8)
+        #expect(s2.load().intact && !s2.hasAside)
+    }
+
+    @Test func aSnapshotWithADamagedClipIsKeptAside() throws {
+        let dir = try tempDir()
+        let store = HistoryStore(dir: dir, sealer: PlainSealer())
+        try #"{"next_id":3,"clips":[{"id":1,"text":"ok"},{"id":"bad","text":"Image\nx.png","kind":1}]}"#
+            .write(to: store.snapshotURL, atomically: true, encoding: .utf8)
+        let loaded = store.load()
+        #expect(loaded.history.clips.map(\.text) == ["ok"] && !loaded.intact && store.hasAside)
     }
 
     @Test func aLogThatCantBeEmptiedIsNotAppendedTo() throws {

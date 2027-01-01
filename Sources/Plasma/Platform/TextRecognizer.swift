@@ -11,20 +11,20 @@ final class TextRecognizer: Sendable {
     private let disabled = TestEnvironment.value("PLASMA_NO_OCR") != nil
 
     /// Reads the image `load` gives (off the main thread) and hands back its text, possibly empty,
-    /// on the main queue.
-    func read(_ load: @escaping @Sendable () -> Data?, then done: @escaping @MainActor @Sendable (String) -> Void) {
+    /// on the main queue; nil if reading failed.
+    func read(_ load: @escaping @Sendable () -> Data?, then done: @escaping @MainActor @Sendable (String?) -> Void) {
         guard !disabled else { return }
         queue.async {
             guard let png = load() else { return }
             let request = VNRecognizeTextRequest()
             request.recognitionLevel = .accurate
             request.automaticallyDetectsLanguage = true
-            var lines: [String] = []
+            var text: String?
             if (try? VNImageRequestHandler(data: png).perform([request])) != nil {
-                lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+                let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
                     .filter { !$0.isEmpty }.map { $0.replacingOccurrences(of: "\t", with: " ") }
+                text = String(lines.joined(separator: "\n").prefix(TextRecognizer.maxChars))
             }
-            let text = String(lines.joined(separator: "\n").prefix(TextRecognizer.maxChars))
             DispatchQueue.main.async { done(text) }
         }
     }

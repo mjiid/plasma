@@ -23,6 +23,8 @@ final class AppController {
     /// may be its files.
     private let tidy: Bool
     let encryptionNote: String
+    /// Shown each time the popup opens while nothing is being saved.
+    var lockedNote: String?
     private var deleted: [(clip: Clip, pos: Int)] = []
 
     private let recognizer = TextRecognizer()
@@ -33,6 +35,8 @@ final class AppController {
     private var monitor: ClipboardMonitor?
     /// The app in front until the last switch: a copy found at a switch came from it.
     private var leftApp: String?
+    /// The app being switched to, while a switch checks for a copy.
+    private var enteringApp: String?
     private var lastFront = Paster.frontAppPath
     private var sweeper: Timer?
 
@@ -75,17 +79,23 @@ final class AppController {
 
     // MARK: changing the history
 
-    private func perform(_ op: Op) {
+    /// Applies `op`, and logs it if it changed anything. False when the change couldn't be saved.
+    @discardableResult
+    private func perform(_ op: Op) -> Bool {
+        let version = history.version
         history.apply(op)
-        guard let store else { return }
-        do { try store.record(op, in: history) } catch { say("Couldn't save your history") }
+        guard history.version != version, let store else { return true }
+        do { try store.record(op, in: history) } catch { say("Couldn't save your history"); return false }
+        return true
     }
 
-    private func delete(_ ids: [UInt64]) {
-        guard !ids.isEmpty else { return }
+    @discardableResult
+    private func delete(_ ids: [UInt64]) -> Bool {
+        guard !ids.isEmpty else { return true }
         history.delete(Set(ids))
-        guard let store else { return }
-        do { try store.record(ids.map { .delete(id: $0) }, in: history) } catch { say("Couldn't save your history") }
+        guard let store else { return true }
+        do { try store.record(ids.map { .delete(id: $0) }, in: history) } catch { say("Couldn't save your history"); return false }
+        return true
     }
 
     /// Searches again and redraws the list. Closed, there's nothing to draw: opening does it.
@@ -102,39 +112,49 @@ final class AppController {
         let front = Paster.frontAppPath
         guard !front.isEmpty, front != lastFront else { return }  // Plasma itself, or no change
         leftApp = lastFront
+        enteringApp = front
         monitor?.check()
         leftApp = nil
+        enteringApp = nil
         lastFront = front
     }
 
     private func clipboardChanged() {
+        let copy = Pasteboard.changeCount
         guard !Pasteboard.isPrivate else { return }
         let now = Self.now
         // The app in front as the switch notifications tell it, so a check that runs before the
-        // notification of a switch away still credits the app the copy was made in.
+        // notification of a switch away still credits the app the copy was made in. During a
+        // switch the copy may be from either app, so either one being ignored leaves it out.
         let app = leftApp ?? lastFront
-        guard !Preferences.isIgnored(app) else { return }
+        guard !Preferences.isIgnored(app), !(enteringApp.map(Preferences.isIgnored) ?? false) else { return }
         // Files first (Finder also puts their names as text), then text, then an image (Office
         // apps put a picture of the text alongside it).
         var kind = Clip.Kind.files
         var text = Pasteboard.readFiles()
         if text == nil { kind = .text; text = Pasteboard.readText() }
-        if text == nil { kind = .image; text = Pasteboard.readImage().flatMap { attachments?.saveImage($0) } }
+        let image = text == nil ? Pasteboard.readImage() : nil
+        let rich = kind == .text ? Pasteboard.readRich() : nil
+        // All of it from one copy: if another came meanwhile, the next check takes that one.
+        guard Pasteboard.changeCount == copy else { return }
+        if let image { kind = .image; text = attachments?.saveImage(image) }
         guard var t = text else { return }
         // The same image again: keep the text already read from it.
         if kind == .image, let old = history.image(named: Clip.pngName(t)) { t = old.text }
+        // Formatting follows the latest copy, even of text already there.
+        if kind == .text { attachments?.keepRich(rich, for: t) }
         let version = history.version
         perform(.add(id: history.nextId, text: t, app: app, at: now, kind: kind))
         guard history.version != version, let added = history.clips.first else { return }
         if kind == .image { readText(in: added) }
-        if kind == .text { attachments?.keepRich(Pasteboard.readRich(), for: t) }
         refresh(keep: popup.selectedId)
     }
 
     private func readText(in clip: Clip) {
         guard store != nil, !clip.imageRead, let load = attachments?.loader(forImage: clip.imageName) else { return }
         let name = clip.imageName
-        recognizer.read(load) { [weak self] text in self?.textRead(name: name, text: text) }
+        // A failed read (nil) leaves the image unread, to try again next launch.
+        recognizer.read(load) { [weak self] text in if let text { self?.textRead(name: name, text: text) } }
     }
 
     private func textRead(name: String, text: String) {
@@ -181,7 +201,8 @@ final class AppController {
         guard days > 0 else { return }
         let gone = history.expired(before: Self.now - days * 86_400)
         guard !gone.isEmpty else { return }
-        delete(gone)
+        // Files go only once the change is saved: else the history on disk still needs them.
+        guard delete(gone) else { return refresh() }
         cleanUpFiles()
         refresh()
     }
@@ -205,8 +226,9 @@ final class AppController {
         a.addButton(withTitle: "Cancel")
         NSApp.activate(ignoringOtherApps: true)
         guard a.runModal() == .alertFirstButtonReturn else { return }
-        perform(.clear)
+        guard perform(.clear(before: history.nextId)) else { return refresh() }
         deleted.removeAll()  // what was deleted before can't come back with ⌘Z either
+        Attachments.removeTempFiles()
         cleanUpFiles()
         refresh()
     }
@@ -223,6 +245,7 @@ extension AppController: PopupDelegate {
         monitor?.check()
         query = ""
         refresh()
+        if let lockedNote { say(lockedNote) }
     }
 
     func popupQueryChanged(_ q: String) {
@@ -245,15 +268,13 @@ extension AppController: PopupDelegate {
         let keep = next.map { history.clips[$0].id }
         deleted.append((history.clips[pos], pos))
         if deleted.count > Self.undoDepth { deleted.removeFirst() }
-        delete([id])
-        say("Deleted — undo ⌘Z")
+        if delete([id]) { say("Deleted — undo ⌘Z") }
         refresh(keep: keep)
     }
 
     func popupUndoDelete() -> Bool {
         guard let last = deleted.popLast() else { return false }
-        perform(.restore(clip: last.clip, pos: last.pos))
-        say("Restored")
+        if perform(.restore(clip: last.clip, pos: last.pos)) { say("Restored") }
         refresh(keep: last.clip.id)
         return true
     }

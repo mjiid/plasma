@@ -28,16 +28,16 @@ func launch() -> AppController {
         case .unsaved: "Locked: the key file couldn't be saved."
         }
         let app = AppController(history: History(), store: nil, encryptionNote: note)
+        app.lockedNote = "Couldn't open your history key. Nothing is saved; quit and reopen to try again."
         app.start()
-        app.say("Couldn't open your history key. Nothing is saved; quit and reopen to try again.")
         return app
     case let .success(sealer):
         let store = HistoryStore(dir: dir, sealer: sealer)
         let loaded = store.load()
         guard loaded.safeToSave else {
             let app = AppController(history: loaded.history, store: nil, encryptionNote: "Locked: part of your history can't be read or copied aside.")
+            app.lockedNote = "Part of your history can't be read, and couldn't be copied aside. Nothing is saved until this is fixed."
             app.start()
-            app.say("Part of your history can't be read, and couldn't be copied aside. Nothing is saved until this is fixed.")
             return app
         }
         let app = AppController(history: loaded.history, store: store,

@@ -24,24 +24,24 @@ enum HistoryCoding {
     /// Read directly when the file is as Plasma writes it; otherwise with Codable (native strings,
     /// which search reads several times faster than bridged ones); and a file neither can read
     /// whole is read clip by clip, skipping what's damaged.
-    static func decode(_ data: Data) -> History? {
+    static func decode(_ data: Data) -> History? { decodeChecked(data)?.history }
+
+    /// `complete` is false when damaged clips were skipped.
+    static func decodeChecked(_ data: Data) -> (history: History, complete: Bool)? {
         if let s = data.withUnsafeBytes({ SnapshotJSON.read($0.bindMemory(to: UInt8.self)) }) {
-            return History(clips: s.clips, nextId: s.nextId)
+            return (History(clips: s.clips, nextId: s.nextId), true)
         }
         if let s = try? JSONDecoder().decode(Stored.self, from: data) {
             let clips = s.clips.map {
                 Clip(id: $0.id, text: $0.text, pinned: $0.pinned ?? false, app: $0.app ?? "", at: $0.at ?? 0,
                      kind: Clip.Kind(rawValue: $0.kind ?? 0) ?? .text)
             }
-            return History(clips: clips, nextId: s.next_id ?? 1)
+            return (History(clips: clips, nextId: s.next_id ?? 1), true)
         }
-        return decodeLoosely(data)
-    }
-
-    private static func decodeLoosely(_ data: Data) -> History? {
         guard let doc = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let clips = doc["clips"] as? [[String: Any]] else { return nil }
-        return History(clips: clips.compactMap(clip), nextId: uint(doc["next_id"]) ?? 1)
+              let rows = doc["clips"] as? [Any] else { return nil }
+        let clips = rows.compactMap { ($0 as? [String: Any]).flatMap(clip) }
+        return (History(clips: clips, nextId: uint(doc["next_id"]) ?? 1), clips.count == rows.count)
     }
 
     static func encode(_ op: Op) -> Data {
@@ -50,7 +50,7 @@ enum HistoryCoding {
         case let .pin(id, on): ["Pin": ["id": id, "on": on]]
         case let .delete(id): ["Delete": ["id": id]]
         case let .restore(clip, pos): ["Restore": ["clip": object(clip), "pos": pos]]
-        case .clear: "Clear"
+        case let .clear(before): ["Clear": ["before": before]]
         case let .retext(id, text): ["Retext": ["id": id, "text": text]]
         }
         return (try? JSONSerialization.data(withJSONObject: doc, options: [.fragmentsAllowed, .withoutEscapingSlashes])) ?? Data()
@@ -58,9 +58,9 @@ enum HistoryCoding {
 
     static func decodeOp(_ data: Data) -> Op? {
         let doc = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)
-        if let name = doc as? String { return name == "Clear" ? .clear : nil }
+        if let name = doc as? String { return name == "Clear" ? .clear(before: .max) : nil }
         guard let tagged = doc as? [String: Any], tagged.count == 1, let (name, body) = tagged.first else { return nil }
-        if name == "Clear" { return .clear }
+        if name == "Clear" { return .clear(before: uint((body as? [String: Any])?["before"]) ?? .max) }
         guard let b = body as? [String: Any] else { return nil }
         switch name {
         case "Add":

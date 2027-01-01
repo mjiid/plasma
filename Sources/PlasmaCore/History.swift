@@ -130,9 +130,9 @@ public struct History: Sendable {
         meta.remove(at: i)
     }
 
-    /// Puts a deleted clip back where it was, unless it's already there.
+    /// Puts a deleted clip back where it was, unless it's already there, or copied again since.
     public mutating func restore(_ clip: Clip, at pos: Int) {
-        guard index(of: clip.id) == nil else { return }
+        guard index(of: clip.id) == nil, idOfText[TextKey(clip.text, clip.kind)] == nil else { return }
         let at = min(pos, clips.count)
         clips.insert(clip, at: at)
         meta.insert(ClipMeta(clip, app: appId(clip.app)), at: at)
@@ -157,14 +157,15 @@ public struct History: Sendable {
         version &+= 1
     }
 
-    /// Removes every clip that isn't pinned.
-    public mutating func clear() {
-        clips.removeAll { !$0.pinned }
+    /// Removes every clip that isn't pinned and whose id is below `before`: replaying a clear
+    /// again then can't take clips added after it.
+    public mutating func clear(before: UInt64 = .max) {
+        clips.removeAll { !$0.pinned && $0.id < before }
         reindex()
     }
 
-    /// Replays a change from the log. Replaying one twice is harmless: an add the history already
-    /// has is skipped.
+    /// Replays a change from the log. Replaying changes the history already has is harmless: an
+    /// add is skipped, the others set what they set already, and a clear spares later clips.
     public mutating func apply(_ op: Op) {
         switch op {
         case let .add(id, text, app, at, kind):
@@ -174,7 +175,7 @@ public struct History: Sendable {
         case let .pin(id, on): setPinned(id, on)
         case let .delete(id): delete(id)
         case let .restore(clip, pos): restore(clip, at: pos)
-        case .clear: clear()
+        case let .clear(before): clear(before: before)
         case let .retext(id, text): retext(id, text)
         }
     }
@@ -187,7 +188,8 @@ public enum Op: Equatable, Sendable {
     case delete(id: UInt64)
     /// Undoes a delete: puts `clip` back at `pos`.
     case restore(clip: Clip, pos: Int)
-    case clear
+    /// Clears the unpinned clips below `before` (`.max` in logs of older versions).
+    case clear(before: UInt64)
     case retext(id: UInt64, text: String)
 }
 

@@ -35,7 +35,11 @@ public enum KeyFile {
         if startsSealed(dir.appendingPathComponent("history.json")) || startsSealed(dir.appendingPathComponent("history.log")) {
             for name in ["history.json", "history.log", "images"] {
                 let from = dir.appendingPathComponent(name)
-                try? fm.moveItem(at: from, to: from.appendingPathExtension("locked"))
+                guard fm.fileExists(atPath: from.path) else { continue }
+                var to = from.appendingPathExtension("locked"), n = 2
+                while fm.fileExists(atPath: to.path) { to = from.appendingPathExtension("locked.\(n)"); n += 1 }
+                // Moved aside or no new key: the first save under it would replace that history.
+                guard (try? fm.moveItem(at: from, to: to)) != nil else { return .failure(.unsaved(path: path.path)) }
             }
         }
         var key = [UInt8](repeating: 0, count: 32)
