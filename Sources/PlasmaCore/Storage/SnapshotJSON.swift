@@ -9,11 +9,16 @@ import Foundation
 enum SnapshotJSON {
     // MARK: writing
 
-    static func write(_ h: History) -> [UInt8] {
+    static func write(_ h: History, logPrefix: String? = nil) -> [UInt8] {
         var out: [UInt8] = []
         out.reserveCapacity(h.clips.reduce(64) { $0 + $1.text.utf8.count + $1.app.utf8.count + 80 })
         out.append(contentsOf: #"{"next_id":"#.utf8)
         number(h.nextId, &out)
+        // An optional field older readers skip. It must be replaced atomically with the clips.
+        if let logPrefix {
+            out.append(contentsOf: #","log_prefix":"#.utf8)
+            string(logPrefix, &out)
+        }
         out.append(contentsOf: #","clips":["#.utf8)
         for (i, c) in h.clips.enumerated() {
             if i > 0 { out.append(UInt8(ascii: ",")) }
@@ -53,13 +58,15 @@ enum SnapshotJSON {
 
     // MARK: reading
 
-    static func read(_ bytes: UnsafeBufferPointer<UInt8>) -> (clips: [Clip], nextId: UInt64)? {
+    static func read(_ bytes: UnsafeBufferPointer<UInt8>) -> (clips: [Clip], nextId: UInt64, logPrefix: String?)? {
         var r = Reader(b: bytes)
         var nextId: UInt64 = 1
+        var logPrefix: String?
         var clips: [Clip]?
         let ok = r.object { key, r in
             switch key {
             case "next_id": guard let n = r.optionalNumber() else { return false }; nextId = n ?? 1
+            case "log_prefix": guard let prefix = r.string() else { return false }; logPrefix = prefix
             case "clips":
                 var list: [Clip] = []
                 guard r.array({ r in
@@ -74,7 +81,7 @@ enum SnapshotJSON {
         }
         r.spaces()
         guard ok, r.i == bytes.count, let clips else { return nil }
-        return (clips, nextId)
+        return (clips, nextId, logPrefix)
     }
 
     private struct Reader {

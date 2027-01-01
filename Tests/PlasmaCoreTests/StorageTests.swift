@@ -187,13 +187,17 @@ import Testing
     }
 
     @Test func anOlderLogsUnchangedCopyDoesntShiftLaterIds() throws {
-        // Older versions logged the path copied right after its file, which they ignored, under
-        // the id the memo then took. The pin is the memo's.
+        // 1.0.0 logged the path copied right after its file, which it ignored, under the id the
+        // memo then took. The pin is the memo's.
         let dir = try tempDir()
         let store = HistoryStore(dir: dir, sealer: PlainSealer())
-        let ops: [Op] = [.add(id: 1, text: "/a", app: "", at: 0, kind: .files), .add(id: 2, text: "/a", app: "", at: 0, kind: .text),
-                         .add(id: 2, text: "memo", app: "", at: 0, kind: .text), .pin(id: 2, on: true)]
-        try ops.map { String(decoding: HistoryCoding.encode($0), as: UTF8.self) + "\n" }.joined().write(to: store.logURL, atomically: true, encoding: .utf8)
+        try """
+        {"Add":{"id":1,"text":"/a","kind":2}}
+        {"Add":{"id":2,"text":"/a","kind":0}}
+        {"Add":{"id":2,"text":"memo","kind":0}}
+        {"Pin":{"id":2,"on":true}}
+
+        """.write(to: store.logURL, atomically: true, encoding: .utf8)
         let h = store.load().history
         #expect(h.clips.map(\.text) == ["memo", "/a"] && h.find(2)?.text == "memo" && h.find(2)?.pinned == true)
     }

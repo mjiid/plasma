@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// The clipboard history: every copy, newest first, kept until you delete it.
 ///
@@ -8,9 +9,11 @@ public struct History: Sendable {
     public private(set) var clips: [Clip] = []
     public private(set) var meta: [ClipMeta] = []
     public private(set) var nextId: UInt64 = 1
-    /// Bumped on every change, so a narrowed search knows when its matches are stale. Starts
-    /// random, so two histories never share one.
-    public private(set) var version = UInt64.random(in: 0 ... .max)
+    /// Bumped on every change, so a narrowed search knows when its matches are stale. Taken from
+    /// one counter for all histories: two copies of a history edited apart never share one.
+    private static let revisions = Atomic<UInt64>(0)
+    private static func newVersion() -> UInt64 { revisions.wrappingAdd(1, ordering: .relaxed).newValue }
+    public private(set) var version = History.newVersion()
     private var idOfText: [TextKey: UInt64] = [:]
     /// Every app clips came from, once each; `ClipMeta.app` points here.
     public private(set) var apps: [String] = []
@@ -18,9 +21,14 @@ public struct History: Sendable {
 
     public init() {}
 
+    /// An id a stored clip can have: leaves room for the next id and for Clear's bound.
+    static func validID(_ id: UInt64) -> Bool { id > 0 && id < UInt64.max - 1 }
+
     public init(clips: [Clip], nextId: UInt64) {
-        self.clips = clips
-        self.nextId = max(nextId, (clips.map(\.id).max() ?? 0) + 1)
+        var seen = Set<UInt64>()
+        seen.reserveCapacity(clips.count)
+        self.clips = clips.filter { History.validID($0.id) && seen.insert($0.id).inserted }
+        self.nextId = max(History.validID(nextId) ? nextId : 1, (seen.max() ?? 0) + 1)
         reindex()
     }
 
@@ -32,7 +40,7 @@ public struct History: Sendable {
         for c in clips { ids.append(appId(c.app)) }
         meta = History.metas(clips, ids)
         idOfText = Dictionary(clips.map { (TextKey($0.text, $0.kind), $0.id) }, uniquingKeysWith: { first, _ in first })
-        version &+= 1
+        version = History.newVersion()
     }
 
     private mutating func appId(_ app: String) -> Int32 {
@@ -81,26 +89,29 @@ public struct History: Sendable {
     /// taking the new time and app) instead of repeating it; blank copies are ignored. Answers whether anything changed.
     @discardableResult
     public mutating func add(_ text: String, app: String = "", at: UInt64 = 0, kind: Clip.Kind = .text) -> Bool {
-        if text.allSatisfy(\.isWhitespace) { return false }
-        var pinned = false
-        if let old = idOfText[TextKey(text, kind)], let i = index(of: old) {
-            pinned = clips[i].pinned
+        guard !text.allSatisfy(\.isWhitespace) else { return false }
+        var clip = Clip(id: nextId, text: text, app: app, at: at, kind: kind)
+        let key = TextKey(text, kind)
+        if let old = idOfText[key], let i = index(of: old) {
+            let previous = clips[i]
+            // The same image again keeps the text already read from it.
+            if kind == .image, previous.imageRead, !clip.imageRead { clip.text = previous.text }
+            clip.pinned = previous.pinned
             clips.remove(at: i)
             meta.remove(at: i)
         }
-        let clip = Clip(id: nextId, text: text, pinned: pinned, app: app, at: at, kind: kind)
         clips.insert(clip, at: 0)
         meta.insert(ClipMeta(clip, app: appId(app)), at: 0)
-        idOfText[TextKey(text, kind)] = nextId
+        idOfText[key] = nextId
         nextId += 1
-        version &+= 1
+        version = History.newVersion()
         return true
     }
 
     public mutating func delete(_ id: UInt64) {
         guard let i = index(of: id) else { return }
         forget(i)
-        version &+= 1
+        version = History.newVersion()
     }
 
     /// Deletes every clip in `ids` in one pass: a prune or a sweep can remove thousands at once.
@@ -120,7 +131,7 @@ public struct History: Sendable {
         }
         clips = keptClips
         meta = keptMeta
-        version &+= 1
+        version = History.newVersion()
     }
 
     private mutating func forget(_ i: Int) {
@@ -132,19 +143,20 @@ public struct History: Sendable {
 
     /// Puts a deleted clip back where it was, unless it's already there, or copied again since.
     public mutating func restore(_ clip: Clip, at pos: Int) {
-        guard index(of: clip.id) == nil, idOfText[TextKey(clip.text, clip.kind)] == nil else { return }
+        let key = TextKey(clip.text, clip.kind)
+        guard index(of: clip.id) == nil, idOfText[key] == nil else { return }
         let at = min(pos, clips.count)
         clips.insert(clip, at: at)
         meta.insert(ClipMeta(clip, app: appId(clip.app)), at: at)
-        idOfText[TextKey(clip.text, clip.kind)] = clip.id
+        idOfText[key] = clip.id
         nextId = max(nextId, clip.id + 1)  // recovered on its own, its id must not be given out again
-        version &+= 1
+        version = History.newVersion()
     }
 
     public mutating func setPinned(_ id: UInt64, _ on: Bool) {
         guard let i = index(of: id) else { return }
         clips[i].pinned = on
-        version &+= 1
+        version = History.newVersion()
     }
 
     /// Replaces a clip's text: an image's, once the text in it has been read.
@@ -155,7 +167,7 @@ public struct History: Sendable {
         clips[i].text = text
         meta[i] = ClipMeta(clips[i], app: meta[i].app)
         idOfText[TextKey(text, clips[i].kind)] = id
-        version &+= 1
+        version = History.newVersion()
     }
 
     /// Removes every clip that isn't pinned and whose id is below `before`: replaying a clear
@@ -165,8 +177,7 @@ public struct History: Sendable {
         reindex()
     }
 
-    /// Replays a change from the log. Replaying changes the history already has is harmless: an
-    /// add is skipped, the others set what they set already, and a clear spares later clips.
+    /// Replays a change from the log. An add the history already has is skipped.
     public mutating func apply(_ op: Op) {
         switch op {
         case let .add(id, text, app, at, kind):
@@ -199,8 +210,8 @@ extension History: Equatable {
     public static func == (a: History, b: History) -> Bool { a.clips == b.clips && a.nextId == b.nextId }
 }
 
-/// A clip's text and kind as a dictionary key: the same copy is the same text of the same kind, so
-/// a file and its path copied as text stay two clips. The text is hashed and compared by its UTF-8
+/// A clip's kind and content (the PNG name for images, whose text grows once it's read): a file
+/// and its path copied as text stay two clips. The text is hashed and compared by its UTF-8
 /// bytes: `String`'s own hashing normalizes Unicode first, which made indexing a big history
 /// several times slower.
 private struct TextKey: Hashable {
@@ -209,7 +220,8 @@ private struct TextKey: Hashable {
     let hash: Int
 
     init(_ text: String, _ kind: Clip.Kind) {
-        var text = text
+        let name = kind == .image ? Clip.pngName(text) : ""
+        var text = name.isEmpty ? text : name
         var h = Hasher()
         text.withUTF8 { h.combine(bytes: UnsafeRawBufferPointer($0)) }
         h.combine(kind)

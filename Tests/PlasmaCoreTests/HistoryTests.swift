@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import PlasmaCore
 
@@ -17,6 +18,13 @@ import Testing
         h.add("x")
         h.restore(gone, at: 0)
         #expect(h.clips.map(\.text) == ["x"])
+    }
+
+    @Test func copyingAnImageAgainKeepsItsReadText() {
+        var h = History()
+        h.add("Image 10 × 20\na.png\nread text", kind: .image)
+        h.add("Image 10 × 20\na.png", kind: .image)
+        #expect(h.clips.count == 1 && h.clips[0].text == "Image 10 × 20\na.png\nread text" && h.clips[0].id == 2)
     }
 
     @Test func aRestoredClipsIdIsNotGivenOutAgain() {

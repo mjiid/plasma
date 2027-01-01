@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// The history on disk: history.json (a snapshot) plus history.log (changes appended since, one
@@ -40,13 +41,15 @@ public final class HistoryStore {
     public func load() -> Loaded {
         var intact = true
         var history = History()
+        var logPrefix: String?
         let fm = FileManager.default
         if fm.fileExists(atPath: snapshotURL.path) {
             if let text = try? String(contentsOf: snapshotURL, encoding: .utf8),
-               let plain = sealer.open(text: text), let (h, complete) = HistoryCoding.decodeChecked(Data(plain.utf8)) {
-                history = h
+               let plain = sealer.open(text: text), let snapshot = HistoryCoding.decodeChecked(Data(plain.utf8)) {
+                history = snapshot.history
+                logPrefix = snapshot.logPrefix
                 // Some clips were skipped: the original is copied aside, which also keeps their images.
-                if !complete {
+                if !snapshot.complete {
                     intact = false
                     if !keepAside(snapshotURL) { return Loaded(history: history, intact: false, safeToSave: false) }
                 }
@@ -56,36 +59,44 @@ public final class HistoryStore {
             }
         }
         guard fm.fileExists(atPath: logURL.path) else { return Loaded(history: history, intact: intact) }
-        guard let data = try? Data(contentsOf: logURL), let text = String(data: data, encoding: .utf8) else {
+        guard let data = try? Data(contentsOf: logURL, options: .mappedIfSafe) else {
             return Loaded(history: history, intact: false, safeToSave: keepAside(logURL))
         }
-        let lines = text.split(separator: "\n")
+        // A crash between writing history.json and emptying the log leaves a log it already
+        // holds: history.json names the log it folded in, and only lines after that replay.
+        let pending = Self.pendingLog(data, after: logPrefix)
+        let lines = pending.split(separator: UInt8(ascii: "\n"))
         // Only a crash mid-append tears a line, and then it's the last one, without its newline.
-        let tornLast = !text.isEmpty && !text.hasSuffix("\n")
-        var ops: [Op] = [], keptAside = false
+        let tornLast = pending.last != UInt8(ascii: "\n")
+        var keptAside = false
         for (i, line) in lines.enumerated() {
-            if let plain = sealer.open(text: String(line)), let op = HistoryCoding.decodeOp(Data(plain.utf8)) {
-                ops.append(op)
+            if let text = String(data: line, encoding: .utf8), let plain = sealer.open(text: text),
+               let record = HistoryCoding.decodeRecord(Data(plain.utf8)) {
+                // 1.0.0 logged a repeat of the newest clip's text too, but left it as it was.
+                if record.legacy, case let .add(_, text, _, _, _) = record.op, history.clips.first?.text == text { continue }
+                history.apply(record.op)
             } else if !(tornLast && i + 1 == lines.count), !keptAside {
-                // Anything else is damage: the log is kept aside, and the good lines are still replayed.
-                if !keepAside(logURL) { return Loaded(history: history, intact: false, safeToSave: false) }
+                // Anything else is damage: the log is kept aside, and the good lines still replay.
+                guard keepAside(logURL) else { return Loaded(history: history, intact: false, safeToSave: false) }
                 keptAside = true
                 intact = false
             }
         }
-        // Older versions logged a copy even when it changed nothing (the same text as the newest
-        // clip), under the id the next copy then took. Whether a copy changes anything now can
-        // differ, so such an add is skipped: later changes keep pointing at the clips they meant.
-        var laterAdd: UInt64?, unchanged = Set<Int>()
-        for i in ops.indices.reversed() {
-            guard case let .add(id, _, _, _, _) = ops[i] else { continue }
-            if id == laterAdd { unchanged.insert(i) }
-            laterAdd = id
-        }
-        // A log the snapshot already includes (a crash between writing history.json and emptying
-        // the log) replays harmlessly: see `History.apply`.
-        for (i, op) in ops.enumerated() where !unchanged.contains(i) { history.apply(op) }
         return Loaded(history: history, intact: intact)
+    }
+
+    /// Names a log by its size and SHA-256: each sealed line has its own random IV, so a newer
+    /// log never matches.
+    private static func fingerprint(_ data: Data) -> String {
+        "\(data.count):" + Data(SHA256.hash(data: data)).base64EncodedString()
+    }
+
+    /// The part of `data` after the log `prefix` names, or all of it if it doesn't start with that log.
+    private static func pendingLog(_ data: Data, after prefix: String?) -> Data {
+        guard let prefix, let separator = prefix.firstIndex(of: ":"),
+              let count = Int(prefix[..<separator]), count > 0, count <= data.count,
+              fingerprint(data.prefix(count)) == prefix else { return data }
+        return data.dropFirst(count)
     }
 
     /// Whether changes are waiting in the log, or history.json is still unencrypted.
@@ -102,12 +113,17 @@ public final class HistoryStore {
         // changes without the ones it failed to save.
         logged = HistoryStore.compactAt
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        guard let text = sealer.seal(text: String(decoding: HistoryCoding.encode(h), as: UTF8.self)) else {
+        var prefix: String?
+        if FileManager.default.fileExists(atPath: logURL.path) {
+            let log = try Data(contentsOf: logURL, options: .mappedIfSafe)
+            if !log.isEmpty { prefix = Self.fingerprint(log) }
+        }
+        let snapshot = HistoryCoding.encode(h, logPrefix: prefix)
+        guard let text = sealer.seal(text: String(decoding: snapshot, as: UTF8.self)) else {
             throw CocoaError(.fileWriteUnknown)
         }
         try Data(text.utf8).write(to: snapshotURL, options: .atomic)
-        // If this fails the log repeats what history.json holds: harmless to replay, but nothing is
-        // appended to it until it's emptied.
+        // If this fails, history.json names the log it holds, and the next change saves in full.
         try Data().write(to: logURL, options: .atomic)
         logged = 0
     }
