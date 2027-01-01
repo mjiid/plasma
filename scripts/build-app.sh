@@ -3,7 +3,7 @@
 # --dmg also makes .build/Plasma.dmg, the file to attach to a GitHub release.
 set -eu
 cd "$(dirname "$0")/.."
-VERSION=1.0.0
+VERSION=1.0.1
 APP=Plasma.app
 
 swift build -c release --product Plasma --arch arm64 --arch x86_64
