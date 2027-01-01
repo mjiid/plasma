@@ -54,5 +54,9 @@ import Testing
         #expect(Presentation.joined([1, 2, 3, 4], in: h) == "Ada Lovelace\nada@example.com\nLondon")
         #expect(Presentation.joined([4, 1], in: h) == "London\nAda Lovelace")
         #expect(Presentation.joined([2, 99], in: h) == "")
+        var t = History()
+        t.add("a\t\n")
+        t.add("b\t")
+        #expect(Presentation.joined([1, 2], in: t) == "a\t\nb\t")
     }
 }

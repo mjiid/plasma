@@ -55,9 +55,10 @@ public enum Presentation {
     }
 
     /// The text of several clips pasted at once: the text ones, in the order given, one per line.
+    /// Only trailing line breaks go; tabs and spaces are data (an empty last column).
     public static func joined(_ ids: [UInt64], in h: History) -> String {
         ids.compactMap { h.find($0) }.filter { $0.kind == .text }
-            .map { String($0.text.reversed().drop(while: \.isWhitespace).reversed()) }
+            .map { String($0.text.reversed().drop(while: \.isNewline).reversed()) }
             .joined(separator: "\n")
     }
 
