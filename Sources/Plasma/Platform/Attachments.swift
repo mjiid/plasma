@@ -8,6 +8,8 @@ import PlasmaCore
 final class Attachments {
     private let store: HistoryStore
     private var thumbnails: [String: NSImage] = [:]
+    /// The last preview made: typing redraws the same selected image often.
+    private var preview: (key: String, image: NSImage?)?
 
     init(store: HistoryStore) { self.store = store }
 
@@ -17,12 +19,11 @@ final class Attachments {
 
     // MARK: images
 
-    /// Saves a copied image as `<hash>.png` (a repeat copy reuses the file) and answers the clip text,
-    /// `Image W × H\nNAME.png`.
+    /// Saves a copied image as `<hash>.png` (a repeat copy reuses the file, or repairs it if it
+    /// can't be read) and answers the clip text, `Image W × H\nNAME.png`.
     func saveImage(_ image: Pasteboard.Image) -> String? {
         let name = Attachments.hash(image.png) + ".png"
-        let url = url(ofImage: name)
-        if !FileManager.default.fileExists(atPath: url.path), !store.writeFile(image.png, to: url) { return nil }
+        if png(named: name) == nil, !store.writeFile(image.png, to: url(ofImage: name)) { return nil }
         return "Image \(image.width) × \(image.height)\n\(name)"
     }
 
@@ -40,6 +41,14 @@ final class Attachments {
 
     /// A decoded copy at most `pixels` on its longest side; ImageIO never decodes the full image.
     func image(named name: String, pixels: CGFloat) -> NSImage? {
+        let key = "\(name) \(pixels)"
+        if let preview, preview.key == key { return preview.image }
+        let image = decode(name, pixels: pixels)
+        preview = (key, image)
+        return image
+    }
+
+    private func decode(_ name: String, pixels: CGFloat) -> NSImage? {
         guard let png = png(named: name), let src = CGImageSourceCreateWithData(png as CFData, nil) else { return nil }
         let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
                                         kCGImageSourceThumbnailMaxPixelSize: pixels,
@@ -51,7 +60,7 @@ final class Attachments {
     /// A row's icon for an image clip: a small thumbnail, made once.
     func thumbnail(named name: String) -> NSImage? {
         if let t = thumbnails[name] { return t }
-        let t = image(named: name, pixels: 96)
+        let t = decode(name, pixels: 96)
         thumbnails[name] = t
         return t
     }
