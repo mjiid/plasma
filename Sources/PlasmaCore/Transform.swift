@@ -22,13 +22,7 @@ public enum Transform: CaseIterable, Sendable {
     /// `s` changed, or nil if this transform doesn't apply to it.
     public func apply(_ s: String) -> String? {
         switch self {
-        case .trim:
-            var lines: [String] = []
-            for l in s.components(separatedBy: "\n") {
-                let t = l.trimmingCharacters(in: .whitespaces)
-                if !t.isEmpty || !(lines.last?.isEmpty ?? true) { lines.append(t) }
-            }
-            return lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        case .trim: return s.trimmingCharacters(in: .whitespacesAndNewlines)
         case .upper: return s.localizedUppercase
         case .lower: return s.localizedLowercase
         case .title: return s.localizedCapitalized
@@ -72,11 +66,12 @@ public enum Transform: CaseIterable, Sendable {
     /// or nil unless it parses.
     static func respacedJSON(_ s: String, pretty: Bool) -> String? {
         guard (try? JSONSerialization.jsonObject(with: Data(s.utf8), options: .fragmentsAllowed)) != nil else { return nil }
-        var out = ""
+        // By scalar, not Character: a combining mark after a quote would merge with it.
+        var out = String.UnicodeScalarView()
         var depth = 0
         var inString = false, escaped = false
-        let chars = Array(s)
-        func newline() { out += "\n" + String(repeating: "  ", count: depth) }
+        let chars = Array(s.unicodeScalars)
+        func newline() { out.append(contentsOf: ("\n" + String(repeating: "  ", count: depth)).unicodeScalars) }
         var i = 0
         while i < chars.count {
             let c = chars[i]
@@ -87,14 +82,14 @@ public enum Transform: CaseIterable, Sendable {
                 continue
             }
             switch c {
-            case " ", "\n", "\r", "\t", "\r\n": continue
+            case " ", "\n", "\r", "\t": continue
             case "\"": inString = true; out.append(c)
             case "{", "[":
                 // An empty object or array stays on one line.
-                let close: Character = c == "{" ? "}" : "]"
+                let close: Unicode.Scalar = c == "{" ? "}" : "]"
                 var j = i + 1
-                while j < chars.count && chars[j].isWhitespace { j += 1 }
-                if j < chars.count && chars[j] == close { out += "\(c)\(close)"; i = j; continue }
+                while j < chars.count && chars[j].properties.isWhitespace { j += 1 }
+                if j < chars.count && chars[j] == close { out.append(contentsOf: [c, close]); i = j; continue }
                 out.append(c); depth += 1
                 if pretty { newline() }
             case "}", "]":
@@ -104,10 +99,10 @@ public enum Transform: CaseIterable, Sendable {
             case ",":
                 out.append(c)
                 if pretty { newline() }
-            case ":": out += pretty ? ": " : ":"
+            case ":": out.append(contentsOf: (pretty ? ": " : ":").unicodeScalars)
             default: out.append(c)
             }
         }
-        return out
+        return String(out)
     }
 }

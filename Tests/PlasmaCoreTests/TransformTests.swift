@@ -9,7 +9,7 @@ import Testing
     }
 
     @Test func textChanges() {
-        #expect(Transform.trim.apply("  a  \n\n\n  b \n") == "a\n\nb")
+        #expect(Transform.trim.apply("  a  \n\n\n  b \n") == "a  \n\n\n  b")
         #expect(Transform.upper.apply("abc") == "ABC" && Transform.title.apply("hello world") == "Hello World")
         #expect(Transform.urlEncode.apply("a b&c") == "a%20b%26c" && Transform.urlDecode.apply("a+b%26c") == "a b&c")
         #expect(Transform.base64Encode.apply("hi") == "aGk=" && Transform.base64Decode.apply("aGk") == "hi")
@@ -20,6 +20,11 @@ import Testing
         #expect(json.contains(.jsonPretty) && !json.contains(.upper) && !json.contains(.urlEncode))
         let link = Transform.offered(for: "https://x.com/?utm_source=a", isLink: true).map(\.0)
         #expect(!link.contains(.upper) && !link.contains(.base64Encode))
+    }
+
+    @Test func jsonStringsKeepCombiningMarks() {
+        let s = "{\"k\":\"\u{301}a b\"}"
+        #expect(Transform.respacedJSON(s, pretty: true) == "{\n  \"k\": \"\u{301}a b\"\n}")
     }
 
     @Test func offeredResultsAreWhatPastingGives() {
