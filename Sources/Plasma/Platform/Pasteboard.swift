@@ -72,11 +72,11 @@ enum Pasteboard {
         return board.setString(text, forType: .string)
     }
 
-    /// The files in `paths` (one per line) that still exist.
+    /// The files in `paths` (one per line); false, changing nothing, if any has moved.
     static func write(files paths: String) -> Bool {
-        let urls = paths.split(separator: "\n").map(String.init)
-            .filter { FileManager.default.fileExists(atPath: $0) }.map { URL(fileURLWithPath: $0) as NSURL }
-        guard !urls.isEmpty else { return false }
+        let list = paths.split(separator: "\n").map(String.init)
+        guard !list.isEmpty, list.allSatisfy({ FileManager.default.fileExists(atPath: $0) }) else { return false }
+        let urls = list.map { URL(fileURLWithPath: $0) as NSURL }
         board.clearContents()
         return board.writeObjects(urls)
     }
