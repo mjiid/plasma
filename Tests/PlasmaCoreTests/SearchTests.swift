@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import PlasmaCore
 
@@ -62,10 +63,70 @@ import Testing
         #expect(find(h, "cafe noir").count == 1 && find(h, "café").count == 1)
     }
 
+    @Test func unicodeFoldingMatchesExactTextAndTypedPrefixes() {
+        for (original, alternate) in [
+            ("Straße", "STRASSE"), ("Hà Nội", "ha noi"), ("Việt Nam", "viet nam"),
+            ("oﬃce", "office"), ("aßΩ", "assω"), ("한국말", "한국말"),
+        ] {
+            var h = History()
+            h.add(original)
+            h.add("unrelated")
+            for text in [original, alternate] {
+                var narrowing = Search()
+                for length in 1...text.count {
+                    let q = String(text.prefix(length))
+                    #expect(narrowing.find(Query(q), in: h, today: 1) == find(h, q))
+                }
+                #expect(find(h, text) == [1])
+            }
+        }
+    }
+
+    @Test func datesUseLocalMidnightsAcrossBothClockChanges() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "America/New_York"))
+        for (month, day, hours) in [(3, 9, 23), (11, 2, 25)] {
+            let date = try #require(calendar.date(from: DateComponents(year: 2026, month: month, day: day)))
+            let today = UInt64(date.timeIntervalSince1970)
+            let yesterday = today - UInt64(hours * 3_600)
+            let week = yesterday - 5 * 86_400
+            let days = ClipDays(today: today, calendar: calendar)
+            #expect(days.yesterday == yesterday)
+            #expect(days.week == week)
+
+            var h = History(), s = Search()
+            h.add("outside", at: week - 1)
+            h.add("first", at: week)
+            h.add("before", at: yesterday - 1)
+            h.add("start", at: yesterday)
+            h.add("end", at: today - 1)
+            h.add("today", at: today)
+            func matches(_ query: String) -> [String] {
+                s.find(Query(query), in: h, today: today, calendar: calendar).map { h.clips[$0].text }
+            }
+            #expect(matches("is:today") == ["today"])
+            #expect(matches("is:yesterday") == ["end", "start"])
+            #expect(matches("is:week") == ["today", "end", "start", "before", "first"])
+        }
+    }
+
     @Test func aCachedSearchIsntReusedForAnotherHistory() {
         var s = Search()
         _ = s.find(Query("a"), in: History(clips: [Clip(id: 1, text: "xx"), Clip(id: 2, text: "ab")], nextId: 3), today: 1)
         #expect(s.find(Query("ab"), in: History(clips: [Clip(id: 1, text: "ab")], nextId: 2), today: 1) == [0])
+    }
+
+    @Test func divergingHistoryCopiesInvalidateNarrowing() {
+        var original = History()
+        original.add("common")
+        var a = original, b = original, empty = original
+        a.add("xxx")
+        b.add("abracadabra")
+        empty.delete(1)
+        var search = Search()
+        #expect(search.find(Query("a"), in: a, today: 1).isEmpty)
+        #expect(search.find(Query("ab"), in: b, today: 1) == [0])
+        #expect(search.find(Query("abr"), in: empty, today: 1).isEmpty)
     }
 
     @Test func narrowingFindsTheSameAsAFullSearch() {
