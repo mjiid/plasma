@@ -33,7 +33,7 @@ Press **⇧⌘V** (changeable in Settings) or click the menu-bar icon, type to s
 | ⌘Y / ⌘O | Quick Look / open |
 | ⌘, | Settings |
 
-Search forgives typos, and finds images by the text in them. Filters: `is:image` `is:file` `is:link` `is:color` `is:text` `is:pinned` `is:today` `is:yesterday` `is:week`, and `from:safari` for an app.
+Search finds images by the text in them. Filters: `is:image` `is:file` `is:link` `is:color` `is:text` `is:pinned` `is:today` `is:yesterday` `is:week`, and `from:safari` for an app.
 
 Plasma keeps text (up to 1 MB per clip, with its formatting), images (up to 50 MB) and copied files (their paths only).
 

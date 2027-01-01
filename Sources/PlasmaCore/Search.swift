@@ -62,39 +62,35 @@ public struct Query: Equatable, Sendable {
     }
 }
 
-/// Finds clips matching a query. Keeps the last query's exact matches, so typing more letters
-/// only re-checks those.
+/// Finds clips matching a query. Keeps the last query's matches, so typing more letters only
+/// re-checks those.
 public struct Search: Sendable {
-    /// Exact matches past which the typo-tolerant pass is skipped: the list shows at most this many.
-    public static let looseUntil = 500
-    /// How much of each clip the typo-tolerant pass looks at.
-    static let looseBytes = 200
+    /// The most rows the list shows.
+    public static let shown = 500
     /// Histories bigger than this are searched on all cores.
     static let parallelFrom = 8_192
 
     private var lastWords = ""
     private var lastVersion: UInt64 = .max
-    private var lastExact: [Int] = []
+    private var lastFound: [Int] = []
 
     public init() {}
 
-    /// Positions in `history.clips` that match: pinned first, each group newest first, then
-    /// typo-tolerant matches ("gthb" finds github). `today` is local midnight, in Unix seconds.
+    /// Positions in `history.clips` that match: pinned first, each group newest first. `today` is
+    /// local midnight, in Unix seconds.
     public mutating func find(_ query: Query, in history: History, today: UInt64) -> [Int] {
         let q = query.words
         let narrowed = history.version == lastVersion && !lastWords.isEmpty && q.hasPrefix(lastWords)
-        let filtered = !query.filters.isEmpty || !query.from.isEmpty
-        // Filters may leave few of the exact matches, so typo matches are then always looked for.
-        let found = Search.match(q, in: history, within: narrowed ? lastExact : nil, loose: filtered)
+        let found = Search.match(q, in: history, within: narrowed ? lastFound : nil)
         lastWords = q
         lastVersion = history.version
-        lastExact = Array(found.positions.prefix(found.exact))
-        if !filtered { return found.positions }
+        lastFound = found
+        if query.filters.isEmpty && query.from.isEmpty { return found }
         // Each app is checked once, not once per clip.
         let appOK = query.from.isEmpty ? nil : history.apps.map { app in
             (app.split(separator: "/").last.map(String.init) ?? app).lowercased().contains(query.from)
         }
-        return found.positions.filter { Search.passes(history.clips[$0], history.meta[$0], query, appOK: appOK, today: today) }
+        return found.filter { Search.passes(history.clips[$0], history.meta[$0], query, appOK: appOK, today: today) }
     }
 
     static func passes(_ c: Clip, _ m: ClipMeta, _ query: Query, appOK: [Bool]?, today: UInt64) -> Bool {
@@ -114,13 +110,7 @@ public struct Search: Sendable {
         }
     }
 
-    /// Exact matches (`exact` of them) first, then typo-tolerant ones.
-    struct Found {
-        var positions: [Int]
-        var exact: Int
-    }
-
-    static func match(_ q: String, in h: History, within: [Int]?, loose: Bool = false) -> Found {
+    static func match(_ q: String, in h: History, within: [Int]?) -> [Int] {
         let n = h.clips.count
         let candidates = within ?? Array(0..<n)
         let raw = Array(q.utf8)
@@ -140,21 +130,12 @@ public struct Search: Sendable {
         }
 
         let hits = filter(candidates, hit)
-        var isHit = [Bool](repeating: false, count: n)
         var pins: [Int] = [], rest: [Int] = []
         pins.reserveCapacity(hits.count)
         for i in hits where i < n {
-            isHit[i] = true
             if h.clips[i].pinned { pins.append(i) } else { rest.append(i) }
         }
-        var positions = pins + rest
-        let exact = positions.count
-        let wasHit = isHit
-        // Typo matches go after the exact ones, so they'd never show once those fill the list.
-        if foldable && needle.count >= 3 && !needle.contains(32) && (loose || exact < looseUntil) {
-            positions += filter(Array(0..<n)) { !wasHit[$0] && inOrder(h.clips[$0].text, needle) }
-        }
-        return Found(positions: positions, exact: exact)
+        return pins + rest
     }
 
     /// `items` that pass `test`, in order; spread over all cores for big histories.
@@ -172,29 +153,6 @@ public struct Search: Sendable {
             }
         }
         return parts.flatMap { $0 }
-    }
-
-    /// Whether the letters of `q` (lowercase ASCII) appear in order, close together (within
-    /// 2 × their count + 2 bytes), in the first `looseBytes` of `t`: "gthb" finds "GitHub" but not
-    /// "go thru the backlog". Tries the first 8 starts only.
-    static func inOrder(_ t: String, _ q: [UInt8]) -> Bool {
-        var t = t
-        return t.withUTF8 { all in
-            let head = UnsafeBufferPointer(rebasing: all.prefix(looseBytes))
-            let span = 2 * q.count + 2
-            var from = 0
-            for _ in 0..<8 {
-                guard let start = head[from...].firstIndex(where: { Text.fold($0) == q[0] }) else { return false }
-                var at = start + 1, ok = true
-                for k in 1..<q.count {
-                    guard let i = head[at...].firstIndex(where: { Text.fold($0) == q[k] }), i - start < span else { ok = false; break }
-                    at = i + 1
-                }
-                if ok { return true }
-                from = start + 1
-            }
-            return false
-        }
     }
 
     /// The byte-class bit of `b` for `ClipMeta.mask`: letters (any case) and digits get their

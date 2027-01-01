@@ -102,7 +102,7 @@ final class AppController {
     private func refresh(keep: UInt64? = nil) {
         guard popup.isOpen else { return }
         results = search.find(Query(query), in: history, today: Self.today)
-        let rows = results.prefix(Search.looseUntil).map { Row(clip: history.clips[$0], flags: history.meta[$0].flags) }
+        let rows = results.prefix(Search.shown).map { Row(clip: history.clips[$0], flags: history.meta[$0].flags) }
         popup.update(rows: Array(rows), total: results.count, keep: keep, hasAny: !history.clips.isEmpty)
     }
 

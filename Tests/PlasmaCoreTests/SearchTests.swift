@@ -56,22 +56,10 @@ import Testing
         #expect(find(h, "from:mail").map { h.clips[$0].text } == ["d"])
     }
 
-    @Test func looseMatchesFindTyposAfterExactOnes() {
+    @Test func accentsAsCombiningMarksMatchToo() {
         var h = History()
-        ["https://github.com/anomalyco", "go thru the backlog", "nothing here"].forEach { h.add($0) }
-        #expect(Search.inOrder("GitHub", Array("gthb".utf8)) && !Search.inOrder("hub", Array("gthb".utf8)))
-        let found = find(h, "gthb")
-        #expect(found.count == 1 && h.clips[found[0]].text == "https://github.com/anomalyco")
-        #expect(Search.inOrder("go to github", Array("gthb".utf8)) && !Search.inOrder("go thru the backlog", Array("gthb".utf8)))
-        #expect(find(h, "github").count == 1)
-        #expect(find(h, "gh").isEmpty)
-    }
-
-    @Test func filtersDontHideTypoMatches() {
-        var h = History()
-        h.add("GitHub", app: "/Applications/Safari.app")
-        for i in 0..<Search.looseUntil { h.add("gthb \(i)", app: "/System/Applications/Notes.app") }
-        #expect(find(h, "gthb from:safari").map { h.clips[$0].text } == ["GitHub"])
+        h.add("cafe\u{301} noir")
+        #expect(find(h, "cafe noir").count == 1 && find(h, "café").count == 1)
     }
 
     @Test func narrowingFindsTheSameAsAFullSearch() {
