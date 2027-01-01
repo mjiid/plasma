@@ -83,11 +83,13 @@ public struct Search: Sendable {
     public mutating func find(_ query: Query, in history: History, today: UInt64) -> [Int] {
         let q = query.words
         let narrowed = history.version == lastVersion && !lastWords.isEmpty && q.hasPrefix(lastWords)
-        let found = Search.match(q, in: history, within: narrowed ? lastExact : nil)
+        let filtered = !query.filters.isEmpty || !query.from.isEmpty
+        // Filters may leave few of the exact matches, so typo matches are then always looked for.
+        let found = Search.match(q, in: history, within: narrowed ? lastExact : nil, loose: filtered)
         lastWords = q
         lastVersion = history.version
         lastExact = Array(found.positions.prefix(found.exact))
-        if query.filters.isEmpty && query.from.isEmpty { return found.positions }
+        if !filtered { return found.positions }
         // Each app is checked once, not once per clip.
         let appOK = query.from.isEmpty ? nil : history.apps.map { app in
             (app.split(separator: "/").last.map(String.init) ?? app).lowercased().contains(query.from)
@@ -118,7 +120,7 @@ public struct Search: Sendable {
         var exact: Int
     }
 
-    static func match(_ q: String, in h: History, within: [Int]?) -> Found {
+    static func match(_ q: String, in h: History, within: [Int]?, loose: Bool = false) -> Found {
         let n = h.clips.count
         let candidates = within ?? Array(0..<n)
         let raw = Array(q.utf8)
@@ -149,7 +151,7 @@ public struct Search: Sendable {
         let exact = positions.count
         let wasHit = isHit
         // Typo matches go after the exact ones, so they'd never show once those fill the list.
-        if foldable && needle.count >= 3 && !needle.contains(32) && exact < looseUntil {
+        if foldable && needle.count >= 3 && !needle.contains(32) && (loose || exact < looseUntil) {
             positions += filter(Array(0..<n)) { !wasHit[$0] && inOrder(h.clips[$0].text, needle) }
         }
         return Found(positions: positions, exact: exact)

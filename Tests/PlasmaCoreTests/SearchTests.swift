@@ -67,6 +67,13 @@ import Testing
         #expect(find(h, "gh").isEmpty)
     }
 
+    @Test func filtersDontHideTypoMatches() {
+        var h = History()
+        h.add("GitHub", app: "/Applications/Safari.app")
+        for i in 0..<Search.looseUntil { h.add("gthb \(i)", app: "/System/Applications/Notes.app") }
+        #expect(find(h, "gthb from:safari").map { h.clips[$0].text } == ["GitHub"])
+    }
+
     @Test func narrowingFindsTheSameAsAFullSearch() {
         var h = History()
         ["Hello World", "help me", "github hello", "other", "HELLO pinned", "hel-lo"].forEach { h.add($0) }
