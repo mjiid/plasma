@@ -54,7 +54,7 @@ final class AppController {
         shortcutChanged(shortcut)
         _ = statusItem
         SingleInstance.onSecondLaunch { [weak self] in if self?.popup.isOpen == false { self?.popup.show() } }
-        monitor = ClipboardMonitor { [weak self] in self?.clipboardChanged() }
+        monitor = ClipboardMonitor { [weak self] in self?.clipboardChanged() ?? true }
         // The timer can see a copy up to a second late, after you've switched apps: checking at each
         // switch credits it to the app it came from, so an ignored app's copies stay out.
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -119,15 +119,16 @@ final class AppController {
         lastFront = front
     }
 
-    private func clipboardChanged() {
+    /// False when an image couldn't be saved, so the monitor tries the copy again.
+    private func clipboardChanged() -> Bool {
         let copy = Pasteboard.changeCount
-        guard !Pasteboard.isPrivate else { return }
+        guard !Pasteboard.isPrivate else { return true }
         let now = Self.now
         // The app in front as the switch notifications tell it, so a check that runs before the
         // notification of a switch away still credits the app the copy was made in. During a
         // switch the copy may be from either app, so either one being ignored leaves it out.
         let app = leftApp ?? lastFront
-        guard !Preferences.isIgnored(app), !(enteringApp.map(Preferences.isIgnored) ?? false) else { return }
+        guard !Preferences.isIgnored(app), !(enteringApp.map(Preferences.isIgnored) ?? false) else { return true }
         // Files first (Finder also puts their names as text), then text, then an image (Office
         // apps put a picture of the text alongside it).
         var kind = Clip.Kind.files
@@ -136,18 +137,23 @@ final class AppController {
         let image = text == nil ? Pasteboard.readImage() : nil
         let rich = kind == .text ? Pasteboard.readRich() : nil
         // All of it from one copy: if another came meanwhile, the next check takes that one.
-        guard Pasteboard.changeCount == copy else { return }
-        if let image { kind = .image; text = attachments?.saveImage(image) }
-        guard var t = text else { return }
+        guard Pasteboard.changeCount == copy else { return true }
+        if let image {
+            kind = .image
+            text = attachments?.saveImage(image)
+            if text == nil { return attachments == nil }  // not saved: try again, unless nothing is saved
+        }
+        guard var t = text else { return true }
         // The same image again: keep the text already read from it.
         if kind == .image, let old = history.image(named: Clip.pngName(t)) { t = old.text }
         // Formatting follows the latest copy, even of text already there.
         if kind == .text { attachments?.keepRich(rich, for: t) }
         let version = history.version
         perform(.add(id: history.nextId, text: t, app: app, at: now, kind: kind))
-        guard history.version != version, let added = history.clips.first else { return }
+        guard history.version != version, let added = history.clips.first else { return true }
         if kind == .image { readText(in: added) }
         refresh(keep: popup.selectedId)
+        return true
     }
 
     private func readText(in clip: Clip) {

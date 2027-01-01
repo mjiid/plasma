@@ -9,12 +9,13 @@ final class ClipboardMonitor {
     /// Fast checks with nothing new before slowing down (~15 s).
     private static let idleAfter = 60
 
-    private let onChange: () -> Void
+    /// Answers false when the copy couldn't be saved yet: it's tried again at the next check.
+    private let onChange: () -> Bool
     private var seen = Pasteboard.changeCount
     private var quiet = 0
     private var timer: Timer?
 
-    init(onChange: @escaping () -> Void) {
+    init(onChange: @escaping () -> Bool) {
         self.onChange = onChange
         schedule(Self.fast)
     }
@@ -30,10 +31,11 @@ final class ClipboardMonitor {
             if quiet == Self.idleAfter { schedule(Self.idle) }
             return
         }
+        let before = seen
         seen = count
         if quiet >= Self.idleAfter { schedule(Self.fast) }
         quiet = 0
-        onChange()
+        if !onChange() { seen = before }
     }
 
     private func schedule(_ interval: TimeInterval) {
