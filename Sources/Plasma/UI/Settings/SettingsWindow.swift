@@ -8,7 +8,8 @@ protocol SettingsDelegate: AnyObject {
     var shortcut: Shortcut { get }
     /// False if another app has that shortcut.
     func settingsSetShortcut(_ s: Shortcut) -> Bool
-    func settingsKeepDaysChanged()
+    /// False if the change was cancelled (it would delete clips).
+    func settingsSetKeepDays(_ days: Int) -> Bool
     func settingsClearHistory()
     /// What the Encryption row says.
     var encryptionNote: String { get }
@@ -301,8 +302,10 @@ final class SettingsWindow: NSObject {
     @objc private func openAccessibility() { Paster.askForAccess(granted: { [weak self] in self?.refresh() }) }
 
     @objc private func keepChanged(_ sender: NSPopUpButton) {
-        Preferences.keepDays = Preferences.keepDaysChoices[max(0, sender.indexOfSelectedItem)].days
-        delegate?.settingsKeepDaysChanged()
+        let choices = Preferences.keepDaysChoices
+        guard delegate?.settingsSetKeepDays(choices[max(0, sender.indexOfSelectedItem)].days) == true else {
+            return sender.selectItem(at: choices.firstIndex { $0.days == Preferences.keepDays } ?? 0)
+        }
     }
 
     @objc private func clearHistory() { delegate?.settingsClearHistory() }

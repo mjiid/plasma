@@ -318,6 +318,19 @@ extension AppController: SettingsDelegate {
         return true
     }
 
-    func settingsKeepDaysChanged() { prune() }
+    func settingsSetKeepDays(_ days: Int) -> Bool {
+        let gone = days > 0 ? history.expired(before: Self.now - UInt64(days) * 86_400).count : 0
+        if gone > 0 {
+            let a = NSAlert()
+            a.messageText = "Delete \(gone.formatted()) clip\(gone == 1 ? "" : "s")?"
+            a.informativeText = "Unpinned clips older than that go now. This can't be undone."
+            a.addButton(withTitle: "Delete")
+            a.addButton(withTitle: "Cancel")
+            guard a.runModal() == .alertFirstButtonReturn else { return false }
+        }
+        Preferences.keepDays = days
+        prune()
+        return true
+    }
     func settingsClearHistory() { confirmClear() }
 }
