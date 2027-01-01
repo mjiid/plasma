@@ -63,7 +63,9 @@ final class SettingsWindow: NSObject {
         y = section("History", historyRows(), at: y)
         y = tips(at: y)
         let top = window.frame.maxY
-        var frame = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: Self.width, height: y))
+        // As tall as it needs, up to the screen: past that it scrolls (a long ignored-apps list).
+        let room = (window.screen ?? NSScreen.main).map { $0.visibleFrame.height - 40 } ?? y
+        var frame = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: Self.width, height: min(y, room)))
         frame.origin = NSPoint(x: window.frame.minX, y: top - frame.height)
         window.setFrame(frame, display: true)
         content.frame = NSRect(x: 0, y: 0, width: Self.width, height: y)
@@ -196,8 +198,13 @@ final class SettingsWindow: NSObject {
         }
         tint.autoresizingMask = [.width, .height]
         body.addSubview(tint)
-        content.autoresizingMask = [.width, .height]
-        body.addSubview(content)
+        let scroll = NSScrollView()
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.documentView = content
+        scroll.autoresizingMask = [.width, .height]
+        body.addSubview(scroll)
         return body
     }
 
