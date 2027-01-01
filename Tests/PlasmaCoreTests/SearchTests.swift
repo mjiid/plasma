@@ -62,6 +62,12 @@ import Testing
         #expect(find(h, "cafe noir").count == 1 && find(h, "café").count == 1)
     }
 
+    @Test func aCachedSearchIsntReusedForAnotherHistory() {
+        var s = Search()
+        _ = s.find(Query("a"), in: History(clips: [Clip(id: 1, text: "xx"), Clip(id: 2, text: "ab")], nextId: 3), today: 1)
+        #expect(s.find(Query("ab"), in: History(clips: [Clip(id: 1, text: "ab")], nextId: 2), today: 1) == [0])
+    }
+
     @Test func narrowingFindsTheSameAsAFullSearch() {
         var h = History()
         ["Hello World", "help me", "github hello", "other", "HELLO pinned", "hel-lo"].forEach { h.add($0) }

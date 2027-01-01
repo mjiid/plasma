@@ -8,8 +8,9 @@ public struct History: Sendable {
     public private(set) var clips: [Clip] = []
     public private(set) var meta: [ClipMeta] = []
     public private(set) var nextId: UInt64 = 1
-    /// Bumped on every change, so a narrowed search knows when its matches are stale.
-    public private(set) var version: UInt64 = 0
+    /// Bumped on every change, so a narrowed search knows when its matches are stale. Starts
+    /// random, so two histories never share one.
+    public private(set) var version = UInt64.random(in: 0 ... .max)
     private var idOfText: [TextKey: UInt64] = [:]
     /// Every app clips came from, once each; `ClipMeta.app` points here.
     public private(set) var apps: [String] = []
