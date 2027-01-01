@@ -76,12 +76,11 @@ public struct History: Sendable {
 
     // MARK: changing
 
-    /// Adds a copy at the top. A copy of text already there moves it to the top (keeping its pin)
-    /// instead of repeating it; blank copies are ignored. Answers whether anything changed.
+    /// Adds a copy at the top. A copy of text already there moves it to the top (keeping its pin,
+    /// taking the new time and app) instead of repeating it; blank copies are ignored. Answers whether anything changed.
     @discardableResult
     public mutating func add(_ text: String, app: String = "", at: UInt64 = 0, kind: Clip.Kind = .text) -> Bool {
         if text.allSatisfy(\.isWhitespace) { return false }
-        if clips.first?.text == text && clips.first?.kind == kind { return false }
         var pinned = false
         if let old = idOfText[TextKey(text, kind)], let i = index(of: old) {
             pinned = clips[i].pinned
@@ -137,6 +136,7 @@ public struct History: Sendable {
         clips.insert(clip, at: at)
         meta.insert(ClipMeta(clip, app: appId(clip.app)), at: at)
         idOfText[TextKey(clip.text, clip.kind)] = clip.id
+        nextId = max(nextId, clip.id + 1)  // recovered on its own, its id must not be given out again
         version &+= 1
     }
 

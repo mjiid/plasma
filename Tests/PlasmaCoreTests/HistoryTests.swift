@@ -5,7 +5,7 @@ import Testing
     @Test func newCopyGoesOnTopAndRepeatMovesUp() {
         var h = History()
         let added = ["one", "two", "three", "three", "one", "   ", ""].map { h.add($0) }
-        #expect(added == [true, true, true, false, true, false, false])
+        #expect(added == [true, true, true, true, true, false, false])
         #expect(h.clips.map(\.text) == ["one", "three", "two"])
     }
 
@@ -17,6 +17,20 @@ import Testing
         h.add("x")
         h.restore(gone, at: 0)
         #expect(h.clips.map(\.text) == ["x"])
+    }
+
+    @Test func aRestoredClipsIdIsNotGivenOutAgain() {
+        var h = History()
+        h.restore(Clip(id: 1, text: "recovered"), at: 0)
+        h.add("new")
+        #expect(Set(h.clips.map(\.id)).count == 2)
+    }
+
+    @Test func copyingTheNewestAgainRefreshesItsTime() {
+        var h = History()
+        h.add("x", at: 1)
+        h.add("x", at: 2)
+        #expect(h.clips.count == 1 && h.clips[0].at == 2)
     }
 
     @Test func aClearSparesLaterClips() {

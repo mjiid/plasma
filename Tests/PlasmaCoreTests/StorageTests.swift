@@ -70,7 +70,9 @@ import Testing
         let gone = Set(one.clips.enumerated().filter { $0.offset % 3 == 0 }.map(\.element.id))
         gone.forEach { one.delete($0) }
         bulk.delete(gone)
-        #expect(one == bulk && !bulk.add(bulk.clips[0].text))
+        #expect(one == bulk)
+        bulk.add(bulk.clips[0].text)
+        #expect(bulk.clips.count == one.clips.count)
         #expect(bulk.add(one.clips.last!.text + " again") && one.clips.count == bulk.clips.count - 1)
     }
 
