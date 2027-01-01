@@ -10,9 +10,11 @@ enum Paster {
 
     static var canPaste: Bool { AXIsProcessTrusted() }
 
-    /// Remembers the app in front, unless it's Plasma.
+    /// Remembers the app in front; none when it's Plasma (its Settings), so nothing is pasted there
+    /// or into an app from an earlier opening.
     static func rememberFrontApp() {
-        if let front = NSWorkspace.shared.frontmostApplication, front != .current { previous = front }
+        let front = NSWorkspace.shared.frontmostApplication
+        previous = front == .current ? nil : front
     }
 
     /// The app in front's path: almost always where a copy came from.
@@ -30,20 +32,26 @@ enum Paster {
             previous?.activate()
         }
         guard paste else { return true }
-        guard canPaste else { return false }
-        pasteWhenFront(previous, triesLeft: maxTries)
+        guard canPaste, let previous else { return false }
+        request += 1
+        pasteWhenFront(previous, request: request, clipboard: Pasteboard.changeCount, triesLeft: maxTries)
         return true
     }
 
     private static let maxTries = 80
+    private static var request = 0
 
     /// Presses ⌘V as soon as `app` is in front (checked every 5 ms, up to 400 ms) rather than after a
-    /// fixed guess. The first check waits 15 ms so keyboard focus is back from the popup. If it never
-    /// comes to the front nothing is pressed: the clip stays on the clipboard, not pasted elsewhere.
-    private static func pasteWhenFront(_ app: NSRunningApplication?, triesLeft: Int) {
+    /// fixed guess. The first check waits 15 ms so keyboard focus is back from the popup. Nothing is
+    /// pressed if it never comes to the front, if something else was copied meanwhile, or if a later
+    /// pick took over: the clip stays on the clipboard, not pasted elsewhere.
+    private static func pasteWhenFront(_ app: NSRunningApplication, request: Int, clipboard: Int, triesLeft: Int) {
         let wait = triesLeft == maxTries ? 0.015 : 0.005
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
-            if app == nil || app!.isActive { pressCommandV() } else if triesLeft > 0 { pasteWhenFront(app, triesLeft: triesLeft - 1) }
+            guard request == Self.request, Pasteboard.changeCount == clipboard else { return }
+            if app.isActive { pressCommandV() } else if triesLeft > 0 {
+                pasteWhenFront(app, request: request, clipboard: clipboard, triesLeft: triesLeft - 1)
+            }
         }
     }
 
